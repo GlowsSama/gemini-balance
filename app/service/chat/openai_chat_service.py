@@ -22,6 +22,7 @@ from app.log.logger import get_openai_logger
 from app.service.client.api_client import GeminiApiClient
 from app.service.image.image_create_service import ImageCreateService
 from app.service.key.key_manager import KeyManager
+from app.utils.gemini_schema import clean_gemini_json_schema
 from app.utils.helpers import redact_key_for_logging
 from app.utils.model_helpers import has_model_suffix, resolve_model_name
 
@@ -36,49 +37,6 @@ def _has_media_parts(messages: List[Dict[str, Any]]) -> bool:
                 if "image_url" in part or "inline_data" in part:
                     return True
     return False
-
-
-def _clean_json_schema_properties(obj: Any) -> Any:
-    """清理JSON Schema中Gemini API不支持的字段"""
-    if not isinstance(obj, dict):
-        return obj
-
-    # Gemini API不支持的JSON Schema字段
-    unsupported_fields = {
-        "exclusiveMaximum",
-        "exclusiveMinimum",
-        "const",
-        "examples",
-        "contentEncoding",
-        "contentMediaType",
-        "if",
-        "then",
-        "else",
-        "allOf",
-        "anyOf",
-        "oneOf",
-        "not",
-        "definitions",
-        "$schema",
-        "$id",
-        "$ref",
-        "$comment",
-        "readOnly",
-        "writeOnly",
-    }
-
-    cleaned = {}
-    for key, value in obj.items():
-        if key in unsupported_fields:
-            continue
-        if isinstance(value, dict):
-            cleaned[key] = _clean_json_schema_properties(value)
-        elif isinstance(value, list):
-            cleaned[key] = [_clean_json_schema_properties(item) for item in value]
-        else:
-            cleaned[key] = value
-
-    return cleaned
 
 
 def _build_tools(
@@ -126,7 +84,7 @@ def _build_tools(
                     function.pop("parameters", None)
 
                 # 清理函数中的不支持字段
-                function = _clean_json_schema_properties(function)
+                function = clean_gemini_json_schema(function)
                 function_declarations.append(function)
 
         if function_declarations:

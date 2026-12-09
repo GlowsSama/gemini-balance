@@ -11,7 +11,7 @@
 
 > **Maintenance fork**: This repository is maintained from
 > [snailyp/gemini-balance](https://github.com/snailyp/gemini-balance). It is not
-> the original upstream. Version `3.0.0` updates Gemini compatibility,
+> the original upstream. Version `3.0.1` updates Gemini compatibility,
 > administrator authentication, retry behavior, dependencies, and deployment.
 >
 > **License**: This project remains licensed under
@@ -29,7 +29,7 @@ OpenAI-compatible endpoints, and includes an authenticated administration UI.
 
 The maintained fork focuses on forward-compatible request handling, native
 Gemini response passthrough, safe key rotation, and a deployment path that works
-without an external database. See [CHANGELOG.md](CHANGELOG.md) for the `3.0.0`
+without an external database. See [CHANGELOG.md](CHANGELOG.md) for the `3.0.1`
 changes and [SECURITY.md](SECURITY.md) before exposing the service publicly.
 
 <details>

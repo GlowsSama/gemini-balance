@@ -2,6 +2,23 @@
 
 All notable changes to this maintained fork are documented in this file.
 
+## [3.0.1] - 2026-12-10
+
+### Fixed
+
+- Strip `strict` and recursively remove `additionalProperties` from tool
+  schemas before converting them to Gemini `FunctionDeclaration` payloads.
+- Preserve user-defined property names that happen to match unsupported JSON
+  Schema keywords.
+- Apply the shared schema sanitizer to the OpenAI-compatible, native Gemini,
+  and Vertex Express chat paths.
+
+### Verification
+
+- Reproduced the reported Gemini HTTP 400 with a nested function schema.
+- Confirmed the same request succeeds with `gemini-2.5-flash-lite` after the
+  fix and returns a valid function call.
+
 ## [3.0.0] - 2026-12-10
 
 This is the first maintenance-fork release. It focuses on current Gemini API

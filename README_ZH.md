@@ -11,7 +11,7 @@
 
 > **维护分支说明**：本仓库基于
 > [snailyp/gemini-balance](https://github.com/snailyp/gemini-balance) 继续维护，
-> 不是原作者仓库。`3.0.0` 主要更新 Gemini 兼容性、管理接口鉴权、重试策略、
+> 不是原作者仓库。`3.0.1` 主要更新 Gemini 兼容性、管理接口鉴权、重试策略、
 > 依赖版本和部署方式。
 >
 > **许可证**：项目继续采用 [CC BY-NC 4.0](LICENSE) 协议。禁止商业使用、

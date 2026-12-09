@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from app.config.config import _parse_db_value, settings
 from app.core.application import create_app
 from app.domain.gemini_models import GeminiContent, GeminiRequest, VerifySelectedKeysRequest
+from app.domain.openai_models import ChatRequest
 from app.exception.upstream import UpstreamApiError, get_error_details
 from app.handler.retry_handler import RetryHandler
 from app.router import config_routes
@@ -19,8 +20,13 @@ from app.service.chat.gemini_chat_service import (
     _build_payload,
     _build_tools as build_gemini_tools,
 )
+from app.service.chat.openai_chat_service import _build_tools as build_openai_tools
+from app.service.chat.vertex_express_chat_service import (
+    _build_tools as build_vertex_tools,
+)
 from app.service.key.key_manager import KeyManager
 from app.service.model.model_service import ModelService
+from app.utils.gemini_schema import clean_gemini_json_schema
 from app.utils.model_helpers import resolve_model_name
 
 
@@ -260,6 +266,108 @@ class TestAdminAuthentication(unittest.TestCase):
 
 
 class TestRequestCompatibility(unittest.TestCase):
+    def test_openai_tool_schema_drops_gemini_unsupported_fields_recursively(self):
+        request = ChatRequest(
+            model="gemini-2.5-flash-lite",
+            messages=[{"role": "user", "content": "Call the ping tool"}],
+            tools=[
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "ping",
+                        "description": "Nested schema compatibility test",
+                        "strict": True,
+                        "parameters": {
+                            "type": "object",
+                            "additionalProperties": False,
+                            "properties": {
+                                "value": {
+                                    "type": "object",
+                                    "additionalProperties": False,
+                                    "properties": {
+                                        "strict": {"type": "string"},
+                                        "additionalProperties": {"type": "string"},
+                                    },
+                                },
+                                "items": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "additionalProperties": False,
+                                        "properties": {"name": {"type": "string"}},
+                                    },
+                                },
+                            },
+                            "required": ["value"],
+                        },
+                    },
+                }
+            ],
+        )
+
+        tools = build_openai_tools(request, request.messages)
+        function = tools[0]["functionDeclarations"][0]
+        self.assertNotIn("strict", function)
+        self.assertNotIn("additionalProperties", function["parameters"])
+        self.assertNotIn(
+            "additionalProperties",
+            function["parameters"]["properties"]["value"],
+        )
+        self.assertNotIn(
+            "additionalProperties",
+            function["parameters"]["properties"]["items"]["items"],
+        )
+        self.assertEqual(
+            set(function["parameters"]["properties"]["value"]["properties"]),
+            {"strict", "additionalProperties"},
+        )
+
+    def test_native_gemini_and_vertex_tool_schema_is_cleaned(self):
+        payload = {
+            "tools": [
+                {
+                    "functionDeclarations": [
+                        {
+                            "name": "ping",
+                            "strict": True,
+                            "parameters": {
+                                "type": "object",
+                                "additionalProperties": False,
+                                "properties": {
+                                    "value": {
+                                        "type": "string",
+                                        "examples": ["hello"],
+                                    }
+                                },
+                            },
+                        }
+                    ]
+                }
+            ]
+        }
+
+        for builder in (build_gemini_tools, build_vertex_tools):
+            with self.subTest(builder=builder.__module__):
+                tools = builder("gemini-2.5-flash-lite", payload)
+                function = tools[0]["functionDeclarations"][0]
+                self.assertNotIn("strict", function)
+                self.assertNotIn("additionalProperties", function["parameters"])
+                self.assertNotIn(
+                    "examples",
+                    function["parameters"]["properties"]["value"],
+                )
+
+    def test_schema_cleaner_preserves_arbitrary_property_names(self):
+        schema = {
+            "type": "object",
+            "properties": {
+                "strict": {"type": "string"},
+                "additionalProperties": {"type": "boolean"},
+            },
+        }
+
+        self.assertEqual(clean_gemini_json_schema(schema), schema)
+
     def test_model_alias_and_combined_suffixes_resolve(self):
         with patch.object(
             settings,

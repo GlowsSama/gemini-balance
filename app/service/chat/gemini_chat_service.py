@@ -16,6 +16,7 @@ from app.handler.stream_optimizer import gemini_optimizer
 from app.log.logger import get_gemini_logger
 from app.service.client.api_client import GeminiApiClient
 from app.service.key.key_manager import KeyManager
+from app.utils.gemini_schema import clean_gemini_json_schema
 from app.utils.helpers import redact_key_for_logging
 from app.utils.model_helpers import (
     get_simple_text_part,
@@ -62,49 +63,6 @@ def _extract_file_references(contents: List[Dict[str, Any]]) -> List[str]:
     return file_names
 
 
-def _clean_json_schema_properties(obj: Any) -> Any:
-    """清理JSON Schema中Gemini API不支持的字段"""
-    if not isinstance(obj, dict):
-        return obj
-
-    # Gemini API不支持的JSON Schema字段
-    unsupported_fields = {
-        "exclusiveMaximum",
-        "exclusiveMinimum",
-        "const",
-        "examples",
-        "contentEncoding",
-        "contentMediaType",
-        "if",
-        "then",
-        "else",
-        "allOf",
-        "anyOf",
-        "oneOf",
-        "not",
-        "definitions",
-        "$schema",
-        "$id",
-        "$ref",
-        "$comment",
-        "readOnly",
-        "writeOnly",
-    }
-
-    cleaned = {}
-    for key, value in obj.items():
-        if key in unsupported_fields:
-            continue
-        if isinstance(value, dict):
-            cleaned[key] = _clean_json_schema_properties(value)
-        elif isinstance(value, list):
-            cleaned[key] = [_clean_json_schema_properties(item) for item in value]
-        else:
-            cleaned[key] = value
-
-    return cleaned
-
-
 def _build_tools(model: str, payload: Dict[str, Any]) -> List[Dict[str, Any]]:
     """构建工具"""
 
@@ -136,7 +94,7 @@ def _build_tools(model: str, payload: Dict[str, Any]) -> List[Dict[str, Any]]:
                     cleaned_functions = []
                     for func in v:
                         if isinstance(func, dict):
-                            cleaned_func = _clean_json_schema_properties(func)
+                            cleaned_func = clean_gemini_json_schema(func)
                             cleaned_functions.append(cleaned_func)
                         else:
                             cleaned_functions.append(func)
