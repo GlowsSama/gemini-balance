@@ -4,6 +4,11 @@ import uuid
 from typing import Any, AsyncGenerator, Dict, List, Optional
 
 from app.domain.openai_models import ChatRequest, ResponsesRequest
+from app.exception.upstream import get_error_details
+from app.utils.thought_signature_store import (
+    get_thought_signature,
+    remember_thought_signature,
+)
 
 
 def _normalize_content(content: Any) -> Any:
@@ -76,19 +81,25 @@ def _normalize_input_item(
             "content": _stringify_tool_output(item.get("output", "")),
         }
     if item_type == "function_call":
+        tool_call = {
+            "id": item.get("call_id") or item.get("id") or "",
+            "type": "function",
+            "function": {
+                "name": item.get("name", ""),
+                "arguments": item.get("arguments", "{}"),
+            },
+        }
+        signature = (
+            item.get("thought_signature")
+            or item.get("thoughtSignature")
+            or get_thought_signature(tool_call["id"])
+        )
+        if signature:
+            tool_call["thought_signature"] = signature
         return {
             "role": "assistant",
             "content": "",
-            "tool_calls": [
-                {
-                    "id": item.get("call_id") or item.get("id") or "",
-                    "type": "function",
-                    "function": {
-                        "name": item.get("name", ""),
-                        "arguments": item.get("arguments", "{}"),
-                    },
-                }
-            ],
+            "tool_calls": [tool_call],
         }
 
     role = item.get("role", "user")
@@ -191,6 +202,7 @@ def make_response_object(
     *,
     response_id: Optional[str] = None,
     status: str = "completed",
+    error: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     response_id = response_id or f"resp_{uuid.uuid4().hex}"
     output_text = "".join(
@@ -205,7 +217,7 @@ def make_response_object(
         "object": "response",
         "created_at": int(time.time()),
         "status": status,
-        "error": None,
+        "error": error,
         "incomplete_details": None,
         "instructions": request.instructions,
         "max_output_tokens": request.max_output_tokens,
@@ -253,16 +265,25 @@ def chat_completion_to_response(
             )
         for tool_call in message.get("tool_calls") or []:
             function = tool_call.get("function", {})
-            output.append(
-                {
-                    "id": f"fc_{uuid.uuid4().hex}",
-                    "type": "function_call",
-                    "status": "completed",
-                    "call_id": tool_call.get("id") or f"call_{uuid.uuid4().hex}",
-                    "name": function.get("name", ""),
-                    "arguments": function.get("arguments", "{}"),
-                }
+            call_id = tool_call.get("id") or f"call_{uuid.uuid4().hex}"
+            signature = (
+                tool_call.get("thought_signature")
+                or tool_call.get("thoughtSignature")
+                or get_thought_signature(call_id)
             )
+            if signature:
+                remember_thought_signature(call_id, signature)
+            output_item = {
+                "id": f"fc_{uuid.uuid4().hex}",
+                "type": "function_call",
+                "status": "completed",
+                "call_id": call_id,
+                "name": function.get("name", ""),
+                "arguments": function.get("arguments", "{}"),
+            }
+            if signature:
+                output_item["thought_signature"] = signature
+            output.append(output_item)
     return make_response_object(
         request, output, usage=chat_completion.get("usage")
     )
@@ -296,90 +317,118 @@ async def stream_chat_to_response_events(
         ),
     )
 
-    async for line in chat_stream:
-        if not line.startswith("data:"):
-            continue
-        data = line[5:].strip()
-        if not data:
-            continue
-        if data == "[DONE]":
-            break
-        try:
-            chunk = json.loads(data)
-        except json.JSONDecodeError:
-            continue
-        if chunk.get("usage"):
-            final_usage = chunk["usage"]
+    try:
+        async for line in chat_stream:
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if not data:
+                continue
+            if data == "[DONE]":
+                break
+            try:
+                chunk = json.loads(data)
+            except json.JSONDecodeError:
+                continue
+            if chunk.get("usage"):
+                final_usage = chunk["usage"]
 
-        for choice in chunk.get("choices", []):
-            delta = choice.get("delta", {})
-            delta_text = delta.get("content") or ""
-            if delta_text:
-                if text_item is None:
-                    text_item = {
-                        "id": f"msg_{uuid.uuid4().hex}",
-                        "type": "message",
-                        "status": "in_progress",
-                        "role": "assistant",
-                        "content": [],
-                    }
-                    output_items.append(text_item)
+            for choice in chunk.get("choices", []):
+                delta = choice.get("delta", {})
+                delta_text = delta.get("content") or ""
+                if delta_text:
+                    if text_item is None:
+                        text_item = {
+                            "id": f"msg_{uuid.uuid4().hex}",
+                            "type": "message",
+                            "status": "in_progress",
+                            "role": "assistant",
+                            "content": [],
+                        }
+                        output_items.append(text_item)
+                        yield event(
+                            "response.output_item.added",
+                            output_index=len(output_items) - 1,
+                            item=text_item,
+                        )
+                        yield event(
+                            "response.content_part.added",
+                            item_id=text_item["id"],
+                            output_index=len(output_items) - 1,
+                            content_index=0,
+                            part={
+                                "type": "output_text",
+                                "text": "",
+                                "annotations": [],
+                                "logprobs": [],
+                            },
+                        )
+                    text += delta_text
                     yield event(
-                        "response.output_item.added",
-                        output_index=len(output_items) - 1,
-                        item=text_item,
-                    )
-                    yield event(
-                        "response.content_part.added",
+                        "response.output_text.delta",
                         item_id=text_item["id"],
-                        output_index=len(output_items) - 1,
+                        output_index=output_items.index(text_item),
                         content_index=0,
-                        part={
-                            "type": "output_text",
-                            "text": "",
-                            "annotations": [],
-                            "logprobs": [],
-                        },
+                        delta=delta_text,
+                        logprobs=[],
                     )
-                text += delta_text
-                yield event(
-                    "response.output_text.delta",
-                    item_id=text_item["id"],
-                    output_index=output_items.index(text_item),
-                    content_index=0,
-                    delta=delta_text,
-                    logprobs=[],
-                )
 
-            for tool_call in delta.get("tool_calls") or []:
-                tool_index = tool_call.get("index", 0)
-                item = tool_items.get(tool_index)
-                function = tool_call.get("function", {})
-                if item is None:
-                    item = {
-                        "id": f"fc_{uuid.uuid4().hex}",
-                        "type": "function_call",
-                        "status": "in_progress",
-                        "call_id": tool_call.get("id") or f"call_{uuid.uuid4().hex}",
-                        "name": function.get("name", ""),
-                        "arguments": "",
-                    }
-                    tool_items[tool_index] = item
-                    output_items.append(item)
-                    yield event(
-                        "response.output_item.added",
-                        output_index=len(output_items) - 1,
-                        item=item,
+                for tool_call in delta.get("tool_calls") or []:
+                    tool_index = tool_call.get("index", 0)
+                    item = tool_items.get(tool_index)
+                    function = tool_call.get("function", {})
+                    signature = (
+                        tool_call.get("thought_signature")
+                        or tool_call.get("thoughtSignature")
+                        or function.get("thought_signature")
+                        or function.get("thoughtSignature")
                     )
-                arguments_delta = function.get("arguments") or ""
-                if arguments_delta:
-                    item["arguments"] += arguments_delta
-                    yield event(
-                        "response.function_call_arguments.delta",
-                        item_id=item["id"],
-                        output_index=output_items.index(item),
-                        delta=arguments_delta,
-                    )
+                    if item is None:
+                        item = {
+                            "id": f"fc_{uuid.uuid4().hex}",
+                            "type": "function_call",
+                            "status": "in_progress",
+                            "call_id": tool_call.get("id")
+                            or f"call_{uuid.uuid4().hex}",
+                            "name": function.get("name", ""),
+                            "arguments": "",
+                        }
+                        if signature:
+                            item["thought_signature"] = signature
+                        tool_items[tool_index] = item
+                        output_items.append(item)
+                        yield event(
+                            "response.output_item.added",
+                            output_index=len(output_items) - 1,
+                            item=item,
+                        )
+                    elif signature and item.get("thought_signature") != signature:
+                        item["thought_signature"] = signature
+                    if signature:
+                        remember_thought_signature(item["call_id"], signature)
+                    arguments_delta = function.get("arguments") or ""
+                    if arguments_delta:
+                        item["arguments"] += arguments_delta
+                        yield event(
+                            "response.function_call_arguments.delta",
+                            item_id=item["id"],
+                            output_index=output_items.index(item),
+                            delta=arguments_delta,
+                        )
+    except Exception as exc:
+        status_code, message = get_error_details(exc)
+        yield event(
+            "response.failed",
+            response=make_response_object(
+                request,
+                output_items,
+                usage=final_usage,
+                response_id=response_id,
+                status="failed",
+                error={"code": str(status_code), "message": message},
+            ),
+        )
+        return
 
     if text_item is not None:
         output_index = output_items.index(text_item)

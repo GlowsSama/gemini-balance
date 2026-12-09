@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 from app.config.config import settings
 from app.log.logger import get_openai_logger
 from app.utils.helpers import is_image_upload_configured
+from app.utils.thought_signature_store import remember_thought_signature
 from app.utils.uploader import ImageUploaderFactory
 
 logger = get_openai_logger()
@@ -49,6 +50,7 @@ def _handle_openai_stream_response(
     model: str,
     finish_reason: str,
     usage_metadata: Optional[Dict[str, Any]],
+    tool_call_ids: Optional[Dict[int, str]] = None,
 ) -> Dict[str, Any]:
     choices = []
     candidates = response.get("candidates", [])
@@ -56,7 +58,11 @@ def _handle_openai_stream_response(
     for candidate in candidates:
         index = candidate.get("index", 0)
         text, reasoning_content, tool_calls, _ = _extract_result(
-            {"candidates": [candidate]}, model, stream=True, gemini_format=False
+            {"candidates": [candidate]},
+            model,
+            stream=True,
+            gemini_format=False,
+            tool_call_ids=tool_call_ids,
         )
 
         if not text and not tool_calls and not reasoning_content:
@@ -137,6 +143,7 @@ class OpenAIResponseHandler(ResponseHandler):
         self.config = config
         self.thinking_first = True
         self.thinking_status = False
+        self._stream_tool_call_ids: Dict[int, str] = {}
 
     def handle_response(
         self,
@@ -148,7 +155,11 @@ class OpenAIResponseHandler(ResponseHandler):
     ) -> Optional[Dict[str, Any]]:
         if stream:
             return _handle_openai_stream_response(
-                response, model, finish_reason, usage_metadata
+                response,
+                model,
+                finish_reason,
+                usage_metadata,
+                self._stream_tool_call_ids,
             )
         return _handle_openai_normal_response(
             response, model, finish_reason, usage_metadata
@@ -204,6 +215,7 @@ def _extract_result(
     model: str,
     stream: bool = False,
     gemini_format: bool = False,
+    tool_call_ids: Optional[Dict[int, str]] = None,
 ) -> tuple[str, Optional[str], List[Dict[str, Any]], Optional[bool]]:
     text, reasoning_content, tool_calls, thought = "", "", [], None
 
@@ -242,7 +254,7 @@ def _extract_result(
                 elif "inlineData" in part:
                     text += _extract_image_data(part)
             text = _add_search_link_text(model, candidate, text)
-            tool_calls = _extract_tool_calls(parts, gemini_format)
+            tool_calls = _extract_tool_calls(parts, gemini_format, tool_call_ids)
     else:
         if response.get("candidates"):
             candidate = response["candidates"][0]
@@ -274,7 +286,7 @@ def _extract_result(
 
             # 安全地获取 parts 用于工具调用提取
             parts = candidate.get("content", {}).get("parts", [])
-            tool_calls = _extract_tool_calls(parts, gemini_format)
+            tool_calls = _extract_tool_calls(parts, gemini_format, tool_call_ids)
         else:
             logger.warning(f"No candidates found in response for model: {model}")
             text = "暂无返回"
@@ -340,7 +352,9 @@ def _extract_image_data(part: dict) -> str:
 
 
 def _extract_tool_calls(
-    parts: List[Dict[str, Any]], gemini_format: bool
+    parts: List[Dict[str, Any]],
+    gemini_format: bool,
+    tool_call_ids: Optional[Dict[int, str]] = None,
 ) -> List[Dict[str, Any]]:
     """提取工具调用信息"""
     if not parts or not isinstance(parts, list):
@@ -361,18 +375,32 @@ def _extract_tool_calls(
         if gemini_format:
             tool_calls.append(part)
         else:
-            id = f"call_{''.join(random.sample(letters, 32))}"
+            if tool_call_ids is None:
+                id = f"call_{''.join(random.sample(letters, 32))}"
+            else:
+                id = tool_call_ids.setdefault(
+                    i, f"call_{''.join(random.sample(letters, 32))}"
+                )
             name = item.get("name", "")
             arguments = json.dumps(item.get("args", None) or {})
-
-            tool_calls.append(
-                {
-                    "index": i,
-                    "id": id,
-                    "type": "function",
-                    "function": {"name": name, "arguments": arguments},
-                }
+            signature = (
+                part.get("thoughtSignature")
+                or part.get("thought_signature")
+                or item.get("thoughtSignature")
+                or item.get("thought_signature")
             )
+            if signature:
+                remember_thought_signature(id, signature)
+
+            tool_call = {
+                "index": i,
+                "id": id,
+                "type": "function",
+                "function": {"name": name, "arguments": arguments},
+            }
+            if signature:
+                tool_call["thought_signature"] = signature
+            tool_calls.append(tool_call)
 
     return tool_calls
 

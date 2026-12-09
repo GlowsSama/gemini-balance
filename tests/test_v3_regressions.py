@@ -51,6 +51,7 @@ from app.service.key.key_manager import KeyManager
 from app.service.model.model_service import ModelService
 from app.utils.gemini_schema import clean_gemini_json_schema
 from app.utils.model_helpers import resolve_model_name
+from app.utils.thought_signature_store import clear_thought_signatures
 
 
 class TestUpstreamErrors(unittest.TestCase):
@@ -705,6 +706,57 @@ class TestRequestCompatibility(unittest.TestCase):
         self.assertEqual(choice["finish_reason"], "tool_calls")
         self.assertEqual(choice["message"]["tool_calls"][0]["function"]["name"], "ping")
 
+    def test_openai_tool_call_thought_signature_is_replayed(self):
+        clear_thought_signatures()
+        signature = "signed-gemini-function-call"
+        response = {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {
+                                "functionCall": {
+                                    "name": "ping",
+                                    "args": {"value": "hello"},
+                                },
+                                "thoughtSignature": signature,
+                            }
+                        ]
+                    }
+                }
+            ]
+        }
+
+        result = OpenAIResponseHandler(config=None).handle_response(
+            response,
+            "gemini-2.5-flash-lite",
+            stream=False,
+            finish_reason="stop",
+        )
+        tool_call = result["choices"][0]["message"]["tool_calls"][0]
+        self.assertEqual(tool_call["thought_signature"], signature)
+
+        tool_call.pop("thought_signature")
+        converted, _ = OpenAIMessageConverter().convert(
+            [
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [tool_call],
+                },
+                {
+                    "role": "tool",
+                    "tool_call_id": tool_call["id"],
+                    "name": "ping",
+                    "content": '{"ok": true}',
+                },
+            ],
+            "gemini-2.5-flash-lite",
+        )
+        self.assertEqual(
+            converted[0]["parts"][0]["thoughtSignature"], signature
+        )
+
     def test_streaming_response_handles_multiple_parts(self):
         response = {
             "candidates": [
@@ -1115,6 +1167,59 @@ class TestResponsesCompatibility(unittest.TestCase):
         self.assertEqual(result["output"][1]["call_id"], "call_1")
         self.assertEqual(result["usage"]["input_tokens"], 2)
 
+    def test_responses_function_call_thought_signature_round_trip(self):
+        clear_thought_signatures()
+        signature = "signed-responses-function-call"
+        request = ResponsesRequest(
+            model="gemini-2.5-flash-lite",
+            input="Call ping",
+        )
+        chat_completion = {
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [
+                            {
+                                "id": "call_1",
+                                "type": "function",
+                                "thought_signature": signature,
+                                "function": {
+                                    "name": "ping",
+                                    "arguments": '{"value":"ok"}',
+                                },
+                            }
+                        ],
+                    }
+                }
+            ]
+        }
+
+        result = chat_completion_to_response(chat_completion, request)
+        function_call = result["output"][0]
+        self.assertEqual(function_call["thought_signature"], signature)
+
+        function_call.pop("thought_signature")
+        follow_up = ResponsesRequest(
+            model="gemini-2.5-flash-lite",
+            input=[
+                function_call,
+                {
+                    "type": "function_call_output",
+                    "call_id": "call_1",
+                    "output": '{"ok": true}',
+                },
+            ],
+        )
+        chat_request = responses_to_chat_request(follow_up)
+        converted, _ = OpenAIMessageConverter().convert(
+            chat_request.messages, chat_request.model
+        )
+        self.assertEqual(
+            converted[0]["parts"][0]["thoughtSignature"], signature
+        )
+
     def test_responses_stream_emits_openai_events(self):
         request = ResponsesRequest(
             model="gemini-2.5-flash-lite",
@@ -1178,6 +1283,66 @@ class TestResponsesCompatibility(unittest.TestCase):
         self.assertIn("event: response.function_call_arguments.done", joined)
         self.assertIn('"name": "ping"', joined)
         self.assertIn('"call_id": "call_1"', joined)
+
+    def test_responses_stream_preserves_function_call_signature(self):
+        clear_thought_signatures()
+        request = ResponsesRequest(
+            model="gemini-2.5-flash-lite",
+            input="Call ping",
+            stream=True,
+        )
+        signature = "signed-stream-function-call"
+
+        async def chunks():
+            yield (
+                'data: {"choices":[{"index":0,"delta":{"tool_calls":['
+                '{"index":0,"id":"call_1","thought_signature":"'
+                + signature
+                + '","function":{"name":"ping","arguments":"{}"}}]}}]}'
+            )
+            yield "data: [DONE]"
+
+        async def collect():
+            return [
+                event
+                async for event in stream_chat_to_response_events(
+                    chunks(), request
+                )
+            ]
+
+        events = asyncio.run(collect())
+        joined = "".join(events)
+        self.assertIn(f'"thought_signature": "{signature}"', joined)
+
+    def test_responses_stream_failure_emits_terminal_failed_event(self):
+        request = ResponsesRequest(
+            model="gemini-2.5-flash-lite",
+            input="hello",
+            stream=True,
+        )
+
+        async def chunks():
+            yield (
+                'data: {"choices":[{"index":0,"delta":{"content":"hello"},'
+                '"finish_reason":null}]}'
+            )
+            raise UpstreamApiError(503, "upstream disconnected")
+
+        async def collect():
+            return [
+                event
+                async for event in stream_chat_to_response_events(
+                    chunks(), request
+                )
+            ]
+
+        events = asyncio.run(collect())
+        joined = "".join(events)
+        self.assertIn("event: response.created", joined)
+        self.assertIn("event: response.failed", joined)
+        self.assertIn('"status": "failed"', joined)
+        self.assertIn("upstream disconnected", joined)
+        self.assertNotIn("event: response.completed", joined)
 
 
 class TestStreamingRetrySafety(unittest.IsolatedAsyncioTestCase):

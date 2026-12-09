@@ -18,6 +18,7 @@ from app.core.constants import (
     VIDEO_FORMAT_TO_MIMETYPE,
 )
 from app.log.logger import get_message_converter_logger
+from app.utils.thought_signature_store import get_thought_signature
 
 logger = get_message_converter_logger()
 
@@ -152,6 +153,19 @@ def _tool_response(content: Any) -> Dict[str, Any]:
     if isinstance(parsed, dict):
         return parsed
     return {"result": parsed}
+
+
+def _tool_call_thought_signature(tool_call: Dict[str, Any]) -> Optional[str]:
+    function = tool_call.get("function")
+    if not isinstance(function, dict):
+        function = {}
+    return (
+        tool_call.get("thought_signature")
+        or tool_call.get("thoughtSignature")
+        or function.get("thought_signature")
+        or function.get("thoughtSignature")
+        or get_thought_signature(tool_call.get("id"))
+    )
 
 
 class OpenAIMessageConverter(MessageConverter):
@@ -357,23 +371,35 @@ class OpenAIMessageConverter(MessageConverter):
             ):
                 parts.extend(_process_text_with_image(msg["content"], model))
             elif "tool_calls" in msg and isinstance(msg["tool_calls"], list):
-                # Keep existing tool call processing
                 for tool_call in msg["tool_calls"]:
-                    function_call = tool_call.get("function", {})
-                    # Sanitize arguments loading
-                    arguments_str = function_call.get("arguments", "{}")
-                    try:
-                        function_call["args"] = json.loads(arguments_str)
-                    except json.JSONDecodeError:
-                        logger.warning(
-                            f"Failed to decode tool call arguments: {arguments_str}"
-                        )
-                        function_call["args"] = {}
-                    if "arguments" in function_call:
-                        if "arguments" in function_call:
-                            del function_call["arguments"]
+                    if not isinstance(tool_call, dict):
+                        continue
+                    source_function = tool_call.get("function")
+                    if not isinstance(source_function, dict):
+                        source_function = {}
 
-                    parts.append({"functionCall": function_call})
+                    arguments = source_function.get("arguments", "{}")
+                    try:
+                        if isinstance(arguments, str):
+                            arguments = json.loads(arguments)
+                        if not isinstance(arguments, dict):
+                            arguments = {"result": arguments}
+                    except (TypeError, json.JSONDecodeError):
+                        logger.warning(
+                            f"Failed to decode tool call arguments: {arguments}"
+                        )
+                        arguments = {}
+
+                    part = {
+                        "functionCall": {
+                            "name": source_function.get("name", ""),
+                            "args": arguments,
+                        }
+                    }
+                    signature = _tool_call_thought_signature(tool_call)
+                    if signature:
+                        part["thoughtSignature"] = signature
+                    parts.append(part)
 
             if role not in SUPPORTED_ROLES:
                 if role == "tool":

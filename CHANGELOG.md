@@ -2,6 +2,23 @@
 
 All notable changes to this maintained fork are documented in this file.
 
+## [3.0.5] - 2026-12-10
+
+### Fixed
+
+- Preserve Gemini `thoughtSignature` values across OpenAI Chat Completions and
+  Responses API function-call round trips.
+- Recover signatures from a bounded in-process `call_id` cache when clients
+  discard the compatibility field while replaying tool-call history.
+- Emit a terminal `response.failed` SSE event when the upstream Responses stream
+  fails after `response.created`, instead of closing the connection without a
+  completion event.
+
+### Verification
+
+- Added regression coverage for signature replay, Responses function-call
+  round trips, streaming signatures, and failed-stream termination.
+
 ## [3.0.4] - 2026-12-10
 
 ### Added
