@@ -56,7 +56,7 @@ app/
 
 ## ✨ 功能亮点
 
-*   **多 Key 负载均衡**: 支持配置多个 Gemini API Key (`API_KEYS`)，自动按顺序轮询使用，提高可用性和并发能力。
+*   **多 Key 路由策略**: 支持顺序负载均衡、按 Key 权重平滑分配，以及单 Key 用尽、限流或冷却后才切换的固定模式。
 *   **管理接口鉴权**: 配置、Key 管理、定时任务、统计和错误日志接口统一要求 `AUTH_TOKEN`。
 *   **Gemini 兼容性**: 上游请求改用 `x-goog-api-key`，允许未知字段透传，并保留 Gemini 原生 JSON/SSE 响应。
 *   **Responses API**: 提供 `/v1/responses` 和 `/openai/v1/responses` 兼容接口，支持文本、函数调用、结构化 JSON 和 SSE 流式事件。
@@ -248,6 +248,8 @@ Responses API 当前是无状态实现。`previous_response_id` 会返回 HTTP 4
 | `MAX_RETRIES` | API 请求失败时的最大重试次数 | `3` |
 | `KEY_COOLDOWN_SECONDS` | 触发限流后的 Key 冷却时间（秒） | `60` |
 | `KEY_SERVER_ERROR_COOLDOWN_SECONDS` | 网络错误或上游 `5xx` 后的短冷却时间（秒） | `5` |
+| `KEY_ROUTING_STRATEGY` | Key 路由策略：`load_balance`、`weighted`、`single_key_exhausted` | `load_balance` |
+| `API_KEY_WEIGHTS` | 加权平均策略的 Key 权重映射，未配置的 Key 默认权重为 `1` | `{}` |
 | `CHECK_INTERVAL_HOURS` | 禁用 Key 恢复检查间隔 (小时) | `1` |
 | `TIMEZONE` | 应用程序使用的时区 | `Asia/Shanghai` |
 | `TIME_OUT` | 请求超时时间 (秒) | `300` |
@@ -292,6 +294,8 @@ Responses API 当前是无状态实现。`previous_response_id` 会返回 HTTP 4
 | `FAKE_STREAM_EMPTY_DATA_INTERVAL_SECONDS` | 伪流式传输时发送心跳空数据的间隔秒数 | `5` |
 
 </details>
+
+`single_key_exhausted` 无法预知 Gemini 账户的真实剩余额度，因为模型列表接口不返回配额信息。该模式只会在上游返回限流/额度耗尽、Key 进入冷却、认证失败或连续请求失败后切换。
 
 ---
 

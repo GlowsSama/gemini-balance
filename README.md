@@ -60,7 +60,7 @@ app/
 
 ## ✨ Feature Highlights
 
-*   **Multi-Key Load Balancing**: Supports configuring multiple Gemini API Keys (`API_KEYS`) for automatic sequential polling.
+*   **Multi-Key Routing**: Choose sequential load balancing, weighted smooth round-robin, or single-key mode that switches only after the active key is exhausted or cooling down.
 *   **Authenticated Administration**: Configuration, key management, scheduler, statistics, and error-log APIs require `AUTH_TOKEN`.
 *   **Gemini Compatibility**: Sends upstream keys with `x-goog-api-key`, accepts forward-compatible request fields, and preserves native JSON/SSE responses.
 *   **Responses API**: Provides `/v1/responses` and `/openai/v1/responses` adapters for text, function calls, structured JSON, and SSE streaming.
@@ -248,6 +248,8 @@ HTTP 400; send the complete conversation in `input` instead.
 | `MAX_RETRIES` | Max retries for failed API requests | `3` |
 | `KEY_COOLDOWN_SECONDS` | Cooldown after a rate-limit response | `60` |
 | `KEY_SERVER_ERROR_COOLDOWN_SECONDS` | Cooldown after a network error or upstream `5xx` | `5` |
+| `KEY_ROUTING_STRATEGY` | `load_balance`, `weighted`, or `single_key_exhausted` | `load_balance` |
+| `API_KEY_WEIGHTS` | Per-key weights for `weighted` routing; missing keys default to `1` | `{}` |
 | `CHECK_INTERVAL_HOURS` | Interval (hours) to re-check disabled keys | `1` |
 | `TIMEZONE` | Application timezone | `Asia/Shanghai` |
 | `TIME_OUT` | Request timeout (seconds) | `300` |
@@ -292,6 +294,11 @@ HTTP 400; send the complete conversation in `input` instead.
 | `FAKE_STREAM_EMPTY_DATA_INTERVAL_SECONDS` | Heartbeat interval for fake streaming (seconds) | `5` |
 
 </details>
+
+`single_key_exhausted` cannot read the real remaining quota because the Gemini
+model-list API does not expose it. The manager switches keys only after an
+upstream quota/rate-limit response, cooldown, authentication failure, or
+repeated request failure.
 
 ---
 

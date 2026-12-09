@@ -29,6 +29,23 @@ from app.core.constants import (
 )
 from app.log.logger import Logger
 
+KEY_ROUTING_STRATEGIES = {
+    "load_balance",
+    "weighted",
+    "single_key_exhausted",
+}
+KEY_ROUTING_STRATEGY_ALIASES = {
+    "round_robin": "load_balance",
+    "round-robin": "load_balance",
+    "load-balance": "load_balance",
+    "weighted_average": "weighted",
+    "weighted-average": "weighted",
+    "single_key": "single_key_exhausted",
+    "single-key": "single_key_exhausted",
+    "single-key-exhausted": "single_key_exhausted",
+    "sticky": "single_key_exhausted",
+}
+
 
 def normalize_hidden_models(values: Any) -> List[str]:
     """Normalize model IDs stored in HIDDEN_MODELS."""
@@ -57,6 +74,46 @@ def normalize_hidden_models(values: Any) -> List[str]:
         if model_id and model_id not in seen:
             normalized.append(model_id)
             seen.add(model_id)
+    return normalized
+
+
+def normalize_key_routing_strategy(value: Any) -> str:
+    """Normalize key routing strategy names and compatibility aliases."""
+    if value is None:
+        return "load_balance"
+    strategy = str(value).strip().lower()
+    if not strategy:
+        return "load_balance"
+    strategy = KEY_ROUTING_STRATEGY_ALIASES.get(strategy, strategy)
+    if strategy not in KEY_ROUTING_STRATEGIES:
+        allowed = ", ".join(sorted(KEY_ROUTING_STRATEGIES))
+        raise ValueError(f"KEY_ROUTING_STRATEGY must be one of: {allowed}")
+    return strategy
+
+
+def normalize_api_key_weights(values: Any) -> Dict[str, int]:
+    """Normalize per-key weights, defaulting missing keys to weight 1 later."""
+    if values is None or values == "":
+        return {}
+    if isinstance(values, str):
+        try:
+            values = json.loads(values)
+        except json.JSONDecodeError as exc:
+            raise ValueError("API_KEY_WEIGHTS must be a JSON object") from exc
+    if not isinstance(values, dict):
+        raise ValueError("API_KEY_WEIGHTS must be a JSON object")
+
+    normalized: Dict[str, int] = {}
+    for key, weight in values.items():
+        if not isinstance(key, str) or not key.strip():
+            continue
+        try:
+            parsed_weight = int(weight)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid API key weight: {weight!r}") from exc
+        if not 1 <= parsed_weight <= 1000:
+            raise ValueError("API key weights must be between 1 and 1000")
+        normalized[key.strip()] = parsed_weight
     return normalized
 
 
@@ -142,6 +199,8 @@ class Settings(BaseSettings):
     MAX_FAILURES: int = 3
     KEY_COOLDOWN_SECONDS: int = 60
     KEY_SERVER_ERROR_COOLDOWN_SECONDS: int = 5
+    KEY_ROUTING_STRATEGY: str = "load_balance"
+    API_KEY_WEIGHTS: Dict[str, int] = {}
     TEST_MODEL: str = DEFAULT_MODEL
     TIME_OUT: int = DEFAULT_TIMEOUT
     MAX_RETRIES: int = MAX_RETRIES
@@ -252,6 +311,14 @@ class Settings(BaseSettings):
     def validate_hidden_models(cls, v: Any) -> List[str]:
         return normalize_hidden_models(v)
 
+    @field_validator("KEY_ROUTING_STRATEGY", mode="before")
+    def validate_key_routing_strategy(cls, v: Any) -> str:
+        return normalize_key_routing_strategy(v)
+
+    @field_validator("API_KEY_WEIGHTS", mode="before")
+    def validate_api_key_weights(cls, v: Any) -> Dict[str, int]:
+        return normalize_api_key_weights(v)
+
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
         # 设置默认AUTH_TOKEN（如果未提供）
@@ -346,6 +413,24 @@ def _parse_db_value(key: str, db_value: str, target_type: Type) -> Any:
                 except json.JSONDecodeError:
                     logger.error(
                         f"Could not parse '{db_value}' as Dict[str, str] for key '{key}'. Returning empty dict."
+                    )
+                return parsed_dict
+            # 处理 Dict[str, int]
+            elif args and args == (str, int):
+                parsed_dict = {}
+                try:
+                    parsed = json.loads(db_value)
+                    if isinstance(parsed, dict):
+                        parsed_dict = {
+                            str(k): int(v) for k, v in parsed.items()
+                        }
+                    else:
+                        logger.warning(
+                            f"Parsed DB value for key '{key}' is not a dictionary type. Value: {db_value}"
+                        )
+                except (json.JSONDecodeError, ValueError, TypeError) as e:
+                    logger.error(
+                        f"Could not parse '{db_value}' as Dict[str, int] for key '{key}': {e}. Returning empty dict."
                     )
                 return parsed_dict
             # 处理 Dict[str, float]

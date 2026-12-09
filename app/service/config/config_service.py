@@ -11,7 +11,12 @@ from fastapi import HTTPException
 from sqlalchemy import insert, update
 
 from app.config.config import Settings as ConfigSettings
-from app.config.config import normalize_hidden_models, settings
+from app.config.config import (
+    normalize_api_key_weights,
+    normalize_hidden_models,
+    normalize_key_routing_strategy,
+    settings,
+)
 from app.database.connection import database
 from app.database.models import Settings
 from app.database.services import get_all_settings
@@ -38,6 +43,16 @@ class ConfigService:
         if "HIDDEN_MODELS" in normalized_config:
             normalized_config["HIDDEN_MODELS"] = normalize_hidden_models(
                 normalized_config["HIDDEN_MODELS"]
+            )
+        if "KEY_ROUTING_STRATEGY" in normalized_config:
+            normalized_config["KEY_ROUTING_STRATEGY"] = (
+                normalize_key_routing_strategy(
+                    normalized_config["KEY_ROUTING_STRATEGY"]
+                )
+            )
+        if "API_KEY_WEIGHTS" in normalized_config:
+            normalized_config["API_KEY_WEIGHTS"] = normalize_api_key_weights(
+                normalized_config["API_KEY_WEIGHTS"]
             )
 
         for key, value in normalized_config.items():

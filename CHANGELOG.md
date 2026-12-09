@@ -2,6 +2,47 @@
 
 All notable changes to this maintained fork are documented in this file.
 
+## [3.0.4] - 2026-12-10
+
+### Added
+
+- Add configurable Key routing strategies for Gemini and Vertex Express keys:
+  `load_balance` for sequential round-robin, `weighted` for smooth weighted
+  round-robin, and `single_key_exhausted` for staying on the active Key until
+  it is unavailable.
+- Add per-Key weights to the admin configuration page. Missing weights default
+  to `1`, and configured weights are limited to `1-1000`.
+- Accept compatibility aliases for routing strategy names while persisting the
+  normalized strategy value.
+
+### Changed
+
+- Keep `load_balance` as the default so existing deployments retain their
+  current sequential polling behavior.
+- Apply the selected routing strategy consistently to normal Gemini Keys and
+  Vertex Express Keys, including health, cooldown, disabled, and failure checks.
+- Mask Key values in the weight editor using the same sensitive-field handling
+  as the existing API Key configuration.
+
+### Fixed
+
+- Select a healthy Key for file uploads instead of bypassing cooldown and
+  disabled-key checks.
+
+### Verification
+
+- Added regression coverage for strategy aliases, database persistence,
+  sequential routing, smooth weighted distribution, single-Key switching, and
+  Vertex routing.
+- Full test suite: 69 tests passed.
+
+### Notes
+
+- Gemini's model-list API does not expose real remaining quota. The
+  `single_key_exhausted` strategy switches only after upstream rate limiting,
+  quota exhaustion, cooldown, authentication failure, or repeated request
+  failures.
+
 ## [3.0.3] - 2026-12-10
 
 ### Added

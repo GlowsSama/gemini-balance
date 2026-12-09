@@ -1199,6 +1199,57 @@ endblock %} {% block head_extra_styles %}
           />
         </div>
 
+        <!-- Key 路由策略 -->
+        <div class="mb-6">
+          <label
+            for="KEY_ROUTING_STRATEGY"
+            class="block font-semibold mb-2 text-gray-700"
+            >Key 路由策略
+            <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="负载均衡按顺序轮询；加权平均按 Key 权重平滑分配；单 Key 用尽后切换会固定使用当前 Key，直到限流、冷却、禁用或持续失败"></i>
+          </label>
+          <select
+            id="KEY_ROUTING_STRATEGY"
+            name="KEY_ROUTING_STRATEGY"
+            class="w-full px-4 py-3 rounded-lg form-input-themed"
+          >
+            <option value="load_balance">负载均衡（顺序轮询）</option>
+            <option value="weighted">加权平均（按 Key 权重）</option>
+            <option value="single_key_exhausted">单 Key 用尽后切换</option>
+          </select>
+        </div>
+
+        <!-- Key 权重 -->
+        <div class="mb-6">
+          <label
+            for="API_KEY_WEIGHTS"
+            class="block font-semibold mb-2 text-gray-700"
+            >Key 权重
+            <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="仅加权平均策略使用。未配置的 Key 默认权重为 1，权重范围为 1-1000"></i>
+          </label>
+          <div
+            class="bg-white rounded-lg border border-gray-200 p-4 mb-2 space-y-3"
+            id="API_KEY_WEIGHTS_container"
+            style="
+              background-color: rgba(255, 255, 255, 0.95);
+              border: 1px solid rgba(0, 0, 0, 0.12);
+              color: #374151;
+            "
+          >
+            <div class="text-gray-500 text-sm italic">
+              未配置权重的 Key 使用默认权重 1。
+            </div>
+          </div>
+          <div class="flex justify-end">
+            <button
+              type="button"
+              class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center gap-2"
+              id="addApiKeyWeightBtn"
+            >
+              <i class="fas fa-plus"></i> 添加权重
+            </button>
+          </div>
+        </div>
+
         <!-- 请求超时时间 -->
         <div class="mb-6">
           <label for="TIME_OUT" class="block font-semibold mb-2 text-gray-700"

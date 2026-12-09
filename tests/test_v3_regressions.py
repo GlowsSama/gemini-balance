@@ -13,7 +13,9 @@ from pydantic import ValidationError
 from app.config.config import (
     Settings,
     _parse_db_value,
+    normalize_api_key_weights,
     normalize_hidden_models,
+    normalize_key_routing_strategy,
     settings,
 )
 from app.core.application import create_app
@@ -149,6 +151,34 @@ class TestConfigPersistence(unittest.TestCase):
             self.assertEqual(result, {})
             self.assertEqual(settings.HIDDEN_MODELS, normalized)
 
+    def test_key_routing_config_is_normalized(self):
+        self.assertEqual(
+            normalize_key_routing_strategy("round-robin"),
+            "load_balance",
+        )
+        self.assertEqual(
+            normalize_key_routing_strategy("weighted_average"),
+            "weighted",
+        )
+        self.assertEqual(
+            normalize_api_key_weights('{"key-a": 3, "key-b": "2"}'),
+            {"key-a": 3, "key-b": 2},
+        )
+        with self.assertRaises(ValueError):
+            normalize_key_routing_strategy("unknown")
+        with self.assertRaises(ValueError):
+            normalize_api_key_weights({"key-a": 0})
+
+    def test_key_weights_are_parsed_from_database_json(self):
+        self.assertEqual(
+            _parse_db_value(
+                "API_KEY_WEIGHTS",
+                '{"key-a": 3, "key-b": 1}',
+                Settings.__annotations__["API_KEY_WEIGHTS"],
+            ),
+            {"key-a": 3, "key-b": 1},
+        )
+
     def test_postgresql_settings_require_complete_valid_configuration(self):
         valid_config = {
             "DATABASE_TYPE": "postgresql",
@@ -203,6 +233,51 @@ class TestConfigPersistence(unittest.TestCase):
         sync_url, async_url = build_postgresql_urls(config)
         self.assertNotIn("?", sync_url)
         self.assertNotIn("?", async_url)
+
+
+class TestKeyManagerRouting(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.manager = KeyManager(["key-a", "key-b"], ["vertex-a", "vertex-b"])
+
+    async def test_load_balance_uses_round_robin_and_skips_cooling_key(self):
+        self.manager.key_routing_strategy = "load_balance"
+        self.assertEqual(await self.manager.get_next_working_key(), "key-a")
+        self.assertEqual(await self.manager.get_next_working_key(), "key-b")
+
+        self.manager.key_cooldowns["key-a"] = time.time() + 60
+        self.assertEqual(await self.manager.get_next_working_key(), "key-b")
+
+    async def test_weighted_routing_respects_key_weights(self):
+        self.manager.key_routing_strategy = "weighted"
+        self.manager.api_key_weights = {"key-a": 3, "key-b": 1}
+
+        selected = [
+            await self.manager.get_next_working_key() for _ in range(8)
+        ]
+        self.assertEqual(selected.count("key-a"), 6)
+        self.assertEqual(selected.count("key-b"), 2)
+
+    async def test_single_key_switches_only_after_it_is_exhausted(self):
+        self.manager.key_routing_strategy = "single_key_exhausted"
+        self.assertEqual(await self.manager.get_next_working_key(), "key-a")
+        self.assertEqual(await self.manager.get_next_working_key(), "key-a")
+
+        next_key = await self.manager.handle_api_failure(
+            "key-a",
+            1,
+            UpstreamApiError(429, "quota exhausted"),
+        )
+        self.assertEqual(next_key, "key-b")
+        self.assertEqual(await self.manager.get_next_working_key(), "key-b")
+
+    async def test_vertex_routing_uses_the_same_strategy(self):
+        self.manager.key_routing_strategy = "single_key_exhausted"
+        self.assertEqual(
+            await self.manager.get_next_working_vertex_key(), "vertex-a"
+        )
+        self.assertEqual(
+            await self.manager.get_next_working_vertex_key(), "vertex-a"
+        )
 
 
 class TestKeyManagerFailureHandling(unittest.IsolatedAsyncioTestCase):

@@ -8,6 +8,9 @@ const MAP_VALUE_INPUT_CLASS = "map-value-input";
 const CUSTOM_HEADER_ITEM_CLASS = "custom-header-item";
 const CUSTOM_HEADER_KEY_INPUT_CLASS = "custom-header-key-input";
 const CUSTOM_HEADER_VALUE_INPUT_CLASS = "custom-header-value-input";
+const API_KEY_WEIGHT_ITEM_CLASS = "api-key-weight-item";
+const API_KEY_WEIGHT_KEY_INPUT_CLASS = "api-key-weight-key-input";
+const API_KEY_WEIGHT_VALUE_INPUT_CLASS = "api-key-weight-value-input";
 const SAFETY_SETTING_ITEM_CLASS = "safety-setting-item";
 const SHOW_CLASS = "show"; // For modals
 const API_KEY_REGEX = /AIzaSy\S{33}/g;
@@ -462,6 +465,10 @@ document.addEventListener("DOMContentLoaded", function () {
   if (addCustomHeaderBtn) {
     addCustomHeaderBtn.addEventListener("click", () => addCustomHeaderItem());
   }
+  const addApiKeyWeightBtn = document.getElementById("addApiKeyWeightBtn");
+  if (addApiKeyWeightBtn) {
+    addApiKeyWeightBtn.addEventListener("click", () => addApiKeyWeightItem());
+  }
 
   initializeSensitiveFields(); // Initialize sensitive field handling
 
@@ -882,6 +889,8 @@ async function initConfig() {
       SEARCH_MODELS: ["gemini-1.5-flash-latest"],
       FILTERED_MODELS: ["gemini-1.0-pro-latest"],
       HIDDEN_MODELS: [],
+      KEY_ROUTING_STRATEGY: "load_balance",
+      API_KEY_WEIGHTS: {},
       UPLOAD_PROVIDER: "smms",
       PROXIES: [],
       VERTEX_API_KEYS: [], // 确保默认值存在
@@ -935,6 +944,12 @@ function populateForm(config) {
   } else {
     console.error("Critical: THINKING_BUDGET_MAP_container not found!");
     return; // Cannot proceed
+  }
+  const apiKeyWeightsContainer = document.getElementById(
+    "API_KEY_WEIGHTS_container"
+  );
+  if (apiKeyWeightsContainer) {
+    apiKeyWeightsContainer.innerHTML = "";
   }
 
   // 2. Populate THINKING_MODELS and build the map
@@ -992,6 +1007,23 @@ function populateForm(config) {
   if (!budgetItemsAdded && budgetMapContainer) {
     budgetMapContainer.innerHTML =
       '<div class="text-gray-500 text-sm italic">请在上方添加思考模型，预算将自动关联。</div>';
+  }
+
+  // Populate API_KEY_WEIGHTS
+  let apiKeyWeightsAdded = false;
+  if (
+    apiKeyWeightsContainer &&
+    config.API_KEY_WEIGHTS &&
+    typeof config.API_KEY_WEIGHTS === "object"
+  ) {
+    for (const [key, weight] of Object.entries(config.API_KEY_WEIGHTS)) {
+      createAndAppendApiKeyWeightItem(key, weight);
+      apiKeyWeightsAdded = true;
+    }
+  }
+  if (!apiKeyWeightsAdded && apiKeyWeightsContainer) {
+    apiKeyWeightsContainer.innerHTML =
+      '<div class="text-gray-500 text-sm italic">未配置权重的 Key 使用默认权重 1。</div>';
   }
 
   // Populate CUSTOM_HEADERS
@@ -1883,6 +1915,75 @@ function createAndAppendBudgetMapItem(mapKey, mapValue, modelId) {
 }
 
 /**
+ * Adds a new API key weight item to the DOM.
+ */
+function addApiKeyWeightItem() {
+  createAndAppendApiKeyWeightItem("", 1);
+}
+
+/**
+ * Creates and appends a DOM element for an API key weight.
+ * @param {string} key - The API key.
+ * @param {number|string} weight - The routing weight.
+ */
+function createAndAppendApiKeyWeightItem(key, weight) {
+  const container = document.getElementById("API_KEY_WEIGHTS_container");
+  if (!container) {
+    console.error(
+      "Cannot add API key weight: API_KEY_WEIGHTS_container not found!"
+    );
+    return;
+  }
+
+  const placeholder = container.querySelector(".text-gray-500.italic");
+  if (
+    placeholder &&
+    container.children.length === 1 &&
+    container.firstChild === placeholder
+  ) {
+    container.innerHTML = "";
+  }
+
+  const weightItem = document.createElement("div");
+  weightItem.className = `${API_KEY_WEIGHT_ITEM_CLASS} flex items-center mb-2 gap-2`;
+
+  const keyInput = document.createElement("input");
+  keyInput.type = "text";
+  keyInput.value = key;
+  keyInput.placeholder = "API Key";
+  keyInput.className = `${API_KEY_WEIGHT_KEY_INPUT_CLASS} ${SENSITIVE_INPUT_CLASS} flex-grow px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:border-primary-500 focus:ring focus:ring-primary-200 focus:ring-opacity-50`;
+
+  const valueInput = document.createElement("input");
+  valueInput.type = "number";
+  const parsedWeight = parseInt(weight, 10);
+  valueInput.value = isNaN(parsedWeight) ? 1 : parsedWeight;
+  valueInput.placeholder = "权重";
+  valueInput.className = `${API_KEY_WEIGHT_VALUE_INPUT_CLASS} w-24 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:border-primary-500 focus:ring focus:ring-primary-200 focus:ring-opacity-50`;
+  valueInput.min = 1;
+  valueInput.max = 1000;
+  valueInput.addEventListener("input", function () {
+    let value = parseInt(this.value, 10);
+    if (isNaN(value) || value < 1) value = 1;
+    if (value > 1000) value = 1000;
+    this.value = value;
+  });
+
+  const removeBtn = createRemoveButton();
+  removeBtn.addEventListener("click", () => {
+    weightItem.remove();
+    if (container.children.length === 0) {
+      container.innerHTML =
+        '<div class="text-gray-500 text-sm italic">未配置权重的 Key 使用默认权重 1。</div>';
+    }
+  });
+
+  weightItem.appendChild(keyInput);
+  weightItem.appendChild(valueInput);
+  weightItem.appendChild(removeBtn);
+  container.appendChild(weightItem);
+}
+
+/**
  * Adds a new custom header item to the DOM.
  */
 function addCustomHeaderItem() {
@@ -2026,6 +2127,34 @@ function collectFormData() {
         )
           ? -1
           : budgetValue;
+      }
+    });
+  }
+
+  const apiKeyWeightsContainer = document.getElementById(
+    "API_KEY_WEIGHTS_container"
+  );
+  if (apiKeyWeightsContainer) {
+    formData["API_KEY_WEIGHTS"] = {};
+    const weightItems = apiKeyWeightsContainer.querySelectorAll(
+      `.${API_KEY_WEIGHT_ITEM_CLASS}`
+    );
+    weightItems.forEach((item) => {
+      const keyInput = item.querySelector(`.${API_KEY_WEIGHT_KEY_INPUT_CLASS}`);
+      const valueInput = item.querySelector(
+        `.${API_KEY_WEIGHT_VALUE_INPUT_CLASS}`
+      );
+      const keyValue =
+        keyInput && keyInput.hasAttribute("data-real-value")
+          ? keyInput.getAttribute("data-real-value").trim()
+          : keyInput
+          ? keyInput.value.trim()
+          : "";
+      if (keyInput && valueInput && keyValue !== "") {
+        const weight = parseInt(valueInput.value, 10);
+        formData["API_KEY_WEIGHTS"][keyValue] = isNaN(weight)
+          ? 1
+          : Math.max(1, Math.min(weight, 1000));
       }
     });
   }

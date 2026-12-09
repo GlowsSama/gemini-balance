@@ -2,7 +2,7 @@ import asyncio
 import random
 import time
 from itertools import cycle
-from typing import Dict, Optional, Set, Union
+from typing import Dict, List, Optional, Set, Tuple, Union
 
 from app.config.config import settings
 from app.exception.upstream import UpstreamApiError
@@ -32,6 +32,14 @@ class KeyManager:
         self.disabled_vertex_keys: Set[str] = set()
         self.MAX_FAILURES = settings.MAX_FAILURES
         self.paid_key = settings.PAID_KEY
+        self.key_routing_strategy = settings.KEY_ROUTING_STRATEGY
+        self.api_key_weights = dict(settings.API_KEY_WEIGHTS)
+        self.current_sticky_key = api_keys[0] if api_keys else ""
+        self.current_sticky_vertex_key = (
+            vertex_api_keys[0] if vertex_api_keys else ""
+        )
+        self.weighted_current_weights: Dict[str, int] = {}
+        self.vertex_weighted_current_weights: Dict[str, int] = {}
 
     async def get_paid_key(self) -> str:
         return self.paid_key
@@ -39,12 +47,117 @@ class KeyManager:
     async def get_next_key(self) -> str:
         """获取下一个API key"""
         async with self.key_cycle_lock:
+            if not self.api_keys:
+                return ""
+            if self.key_routing_strategy == "weighted":
+                return self._select_weighted_key(
+                    self.api_keys, self.weighted_current_weights
+                )
+            if self.key_routing_strategy == "single_key_exhausted":
+                if self.current_sticky_key not in self.api_keys:
+                    self.current_sticky_key = self.api_keys[0]
+                return self.current_sticky_key
             return next(self.key_cycle)
 
     async def get_next_vertex_key(self) -> str:
         """获取下一个 Vertex Express API key"""
         async with self.vertex_key_cycle_lock:
+            if not self.vertex_api_keys:
+                return ""
+            if self.key_routing_strategy == "weighted":
+                return self._select_weighted_key(
+                    self.vertex_api_keys,
+                    self.vertex_weighted_current_weights,
+                )
+            if self.key_routing_strategy == "single_key_exhausted":
+                if self.current_sticky_vertex_key not in self.vertex_api_keys:
+                    self.current_sticky_vertex_key = self.vertex_api_keys[0]
+                return self.current_sticky_vertex_key
             return next(self.vertex_key_cycle)
+
+    def _get_key_weight(self, key: str) -> int:
+        """Return a bounded positive weight for weighted routing."""
+        return max(1, min(int(self.api_key_weights.get(key, 1)), 1000))
+
+    def _select_weighted_key(
+        self, candidates: List[str], current_weights: Dict[str, int]
+    ) -> str:
+        """Select a key with smooth weighted round-robin."""
+        if not candidates:
+            return ""
+        total_weight = 0
+        for key in candidates:
+            weight = self._get_key_weight(key)
+            current_weights[key] = current_weights.get(key, 0) + weight
+            total_weight += weight
+        selected_key = max(candidates, key=lambda key: current_weights[key])
+        current_weights[selected_key] -= total_weight
+        return selected_key
+
+    def _filter_valid_keys(
+        self,
+        keys: List[str],
+        failure_counts: Dict[str, int],
+        disabled_keys: Set[str],
+        cooldowns: Dict[str, float],
+    ) -> List[str]:
+        """Filter healthy keys while the matching failure-count lock is held."""
+        now = time.time()
+        return [
+            key
+            for key in keys
+            if key in failure_counts
+            and failure_counts[key] < self.MAX_FAILURES
+            and key not in disabled_keys
+            and cooldowns.get(key, 0) <= now
+        ]
+
+    async def _select_next_working_key(
+        self,
+        keys: List[str],
+        key_cycle,
+        failure_counts: Dict[str, int],
+        disabled_keys: Set[str],
+        cooldowns: Dict[str, float],
+        failure_lock: asyncio.Lock,
+        current_sticky_key: str,
+        weighted_current_weights: Dict[str, int],
+    ) -> Tuple[str, str]:
+        """Select a healthy key; the caller must hold the matching cycle lock."""
+        async with failure_lock:
+            valid_keys = self._filter_valid_keys(
+                keys, failure_counts, disabled_keys, cooldowns
+            )
+        if not valid_keys:
+            return "", current_sticky_key
+
+        if self.key_routing_strategy == "single_key_exhausted":
+            if current_sticky_key in valid_keys:
+                return current_sticky_key, current_sticky_key
+            start_index = (
+                keys.index(current_sticky_key) + 1
+                if current_sticky_key in keys
+                else 0
+            )
+            for offset in range(len(keys)):
+                candidate = keys[(start_index + offset) % len(keys)]
+                if candidate in valid_keys:
+                    return candidate, candidate
+
+        if self.key_routing_strategy == "weighted":
+            return (
+                self._select_weighted_key(
+                    valid_keys, weighted_current_weights
+                ),
+                current_sticky_key,
+            )
+
+        valid_key_set = set(valid_keys)
+        for _ in range(len(keys)):
+            candidate = next(key_cycle)
+            if candidate in valid_key_set:
+                return candidate, current_sticky_key
+        return "", current_sticky_key
 
     async def is_key_valid(self, key: str) -> bool:
         """检查key是否有效"""
@@ -117,31 +230,39 @@ class KeyManager:
         """获取下一可用的API key"""
         if not self.api_keys:
             return ""
-        initial_key = await self.get_next_key()
-        current_key = initial_key
-
-        while True:
-            if await self.is_key_valid(current_key):
-                return current_key
-
-            current_key = await self.get_next_key()
-            if current_key == initial_key:
-                return ""
+        async with self.key_cycle_lock:
+            selected_key, self.current_sticky_key = (
+                await self._select_next_working_key(
+                    self.api_keys,
+                    self.key_cycle,
+                    self.key_failure_counts,
+                    self.disabled_keys,
+                    self.key_cooldowns,
+                    self.failure_count_lock,
+                    self.current_sticky_key,
+                    self.weighted_current_weights,
+                )
+            )
+            return selected_key
 
     async def get_next_working_vertex_key(self) -> str:
         """获取下一可用的 Vertex Express API key"""
         if not self.vertex_api_keys:
             return ""
-        initial_key = await self.get_next_vertex_key()
-        current_key = initial_key
-
-        while True:
-            if await self.is_vertex_key_valid(current_key):
-                return current_key
-
-            current_key = await self.get_next_vertex_key()
-            if current_key == initial_key:
-                return ""
+        async with self.vertex_key_cycle_lock:
+            selected_key, self.current_sticky_vertex_key = (
+                await self._select_next_working_key(
+                    self.vertex_api_keys,
+                    self.vertex_key_cycle,
+                    self.vertex_key_failure_counts,
+                    self.disabled_vertex_keys,
+                    self.vertex_key_cooldowns,
+                    self.vertex_failure_count_lock,
+                    self.current_sticky_vertex_key,
+                    self.vertex_weighted_current_weights,
+                )
+            )
+            return selected_key
 
     async def handle_api_failure(
         self,
@@ -476,6 +597,13 @@ async def get_key_manager_instance(
                     )
                     for _ in range(target_idx):
                         next(_singleton_instance.key_cycle)
+                    if (
+                        _singleton_instance.key_routing_strategy
+                        == "single_key_exhausted"
+                    ):
+                        _singleton_instance.current_sticky_key = (
+                            start_key_for_new_cycle
+                        )
                     logger.info(
                         f"Key cycle in new instance advanced. Next call to get_next_key() will yield: {start_key_for_new_cycle}"
                     )
@@ -546,6 +674,13 @@ async def get_key_manager_instance(
                     )
                     for _ in range(target_idx):
                         next(_singleton_instance.vertex_key_cycle)
+                    if (
+                        _singleton_instance.key_routing_strategy
+                        == "single_key_exhausted"
+                    ):
+                        _singleton_instance.current_sticky_vertex_key = (
+                            start_key_for_new_vertex_cycle
+                        )
                     logger.info(
                         f"Vertex key cycle in new instance advanced. Next call to get_next_vertex_key() will yield: {start_key_for_new_vertex_cycle}"
                     )
