@@ -160,7 +160,7 @@ def is_valid_api_key(key: str) -> bool:
     return False
 
 
-def redact_key_for_logging(key: str) -> str:
+def redact_key_for_logging(key: object) -> str:
     """
     Redacts API key for secure logging by showing only first and last 6 characters.
 
@@ -170,13 +170,12 @@ def redact_key_for_logging(key: str) -> str:
     Returns:
         str: Redacted key in format "first6...last6" or descriptive placeholder for edge cases
     """
-    if not key:
-        return key
+    if not isinstance(key, str) or not key:
+        return "[INVALID_KEY]"
 
     if len(key) <= 12:
-        return f"{key[:3]}...{key[-3:]}"
-    else:
-        return f"{key[:6]}...{key[-6:]}"
+        return "[SHORT_KEY]"
+    return f"{key[:6]}...{key[-6:]}"
 
 
 def get_current_version(default_version: str = "0.0.0") -> str:

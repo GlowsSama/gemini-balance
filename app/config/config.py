@@ -4,9 +4,11 @@
 
 import datetime
 import json
-from typing import Any, Dict, List, Type, get_args, get_origin
+from types import UnionType
+from typing import Any, Dict, List, Optional, Type, get_args, get_origin
+from typing import Union
 
-from pydantic import Field, ValidationError, ValidationInfo, field_validator
+from pydantic import Field, TypeAdapter, ValidationError, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings
 from sqlalchemy import insert, select, update
 
@@ -29,7 +31,7 @@ from app.log.logger import Logger
 
 class Settings(BaseSettings):
     # 数据库配置
-    DATABASE_TYPE: str = "mysql"  # sqlite 或 mysql
+    DATABASE_TYPE: str = "sqlite"  # sqlite 或 mysql
     SQLITE_DATABASE: str = "default_db"
     MYSQL_HOST: str = ""
     MYSQL_PORT: int = 3306
@@ -56,6 +58,8 @@ class Settings(BaseSettings):
     BASE_URL: str = f"https://generativelanguage.googleapis.com/{API_VERSION}"
     AUTH_TOKEN: str = ""
     MAX_FAILURES: int = 3
+    KEY_COOLDOWN_SECONDS: int = 60
+    KEY_SERVER_ERROR_COOLDOWN_SECONDS: int = 5
     TEST_MODEL: str = DEFAULT_MODEL
     TIME_OUT: int = DEFAULT_TIMEOUT
     MAX_RETRIES: int = MAX_RETRIES
@@ -90,6 +94,7 @@ class Settings(BaseSettings):
     SHOW_THINKING_PROCESS: bool = True
     THINKING_MODELS: List[str] = []
     THINKING_BUDGET_MAP: Dict[str, float] = {}
+    MODEL_ALIASES: Dict[str, str] = {}
 
     # TTS相关配置
     TTS_MODEL: str = "gemini-2.5-flash-preview-tts"
@@ -131,7 +136,7 @@ class Settings(BaseSettings):
     TIMEZONE: str = "Asia/Shanghai"  # 默认时区
 
     # github
-    GITHUB_REPO_OWNER: str = "snailyp"
+    GITHUB_REPO_OWNER: str = "GlowsSama"
     GITHUB_REPO_NAME: str = "gemini-balance"
 
     # 日志配置
@@ -155,6 +160,8 @@ class Settings(BaseSettings):
         le=86400,
         description="Admin session expiration time in seconds (5 minutes to 24 hours)",
     )
+    ADMIN_COOKIE_SECURE: Optional[bool] = None
+    CORS_ALLOW_ORIGINS: List[str] = []
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -175,6 +182,15 @@ def _parse_db_value(key: str, db_value: str, target_type: Type) -> Any:
     try:
         origin_type = get_origin(target_type)
         args = get_args(target_type)
+
+        # Optional values are stored as text in the database. Resolve the
+        # non-None branch before applying scalar/list/dict parsing.
+        if origin_type in (Union, UnionType):
+            non_none_args = [arg for arg in args if arg is not type(None)]
+            if db_value == "" and len(non_none_args) < len(args):
+                return None
+            if len(non_none_args) == 1:
+                return _parse_db_value(key, db_value, non_none_args[0])
 
         # 处理 List 类型
         if origin_type is list:
@@ -366,14 +382,13 @@ async def sync_initial_settings():
                         # 注意：对于列表等复杂类型，直接比较可能不够健壮，但这里简化处理
                         if parsed_db_value != memory_value:
                             # 检查类型是否匹配，以防解析函数返回了不兼容的类型
-                            type_match = False
-                            origin_type = get_origin(target_type)
-                            if origin_type:  # It's a generic type
-                                if isinstance(parsed_db_value, origin_type):
-                                    type_match = True
-                            # It's a non-generic type, or a specific generic we want to handle
-                            elif isinstance(parsed_db_value, target_type):
+                            try:
+                                TypeAdapter(target_type).validate_python(
+                                    parsed_db_value
+                                )
                                 type_match = True
+                            except ValidationError:
+                                type_match = False
 
                             if type_match:
                                 setattr(settings, key, parsed_db_value)

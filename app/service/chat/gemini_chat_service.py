@@ -10,12 +10,18 @@ from app.config.config import settings
 from app.core.constants import GEMINI_2_FLASH_EXP_SAFETY_SETTINGS
 from app.database.services import add_error_log, add_request_log, get_file_api_key
 from app.domain.gemini_models import GeminiRequest
+from app.exception.upstream import UpstreamApiError, get_error_details
 from app.handler.response_handler import GeminiResponseHandler
 from app.handler.stream_optimizer import gemini_optimizer
 from app.log.logger import get_gemini_logger
 from app.service.client.api_client import GeminiApiClient
 from app.service.key.key_manager import KeyManager
 from app.utils.helpers import redact_key_for_logging
+from app.utils.model_helpers import (
+    get_simple_text_part,
+    has_model_suffix,
+    resolve_model_name,
+)
 
 logger = get_gemini_logger()
 
@@ -163,12 +169,17 @@ def _build_tools(model: str, payload: Dict[str, Any]) -> List[Dict[str, Any]]:
     if not has_structured_output:
         if (
             settings.TOOLS_CODE_EXECUTION_ENABLED
-            and not (model.endswith("-search") or "-thinking" in model)
+            and not (
+                has_model_suffix(model, "search")
+                or has_model_suffix(model, "non-thinking")
+                or has_model_suffix(model, "image")
+                or "-thinking" in model
+            )
             and not _has_image_parts(payload.get("contents", []))
         ):
             tool["codeExecution"] = {}
 
-        if model.endswith("-search"):
+        if has_model_suffix(model, "search"):
             tool["googleSearch"] = {}
 
         real_model = _get_real_model(model)
@@ -187,15 +198,7 @@ def _build_tools(model: str, payload: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def _get_real_model(model: str) -> str:
-    if model.endswith("-search"):
-        model = model[:-7]
-    if model.endswith("-image"):
-        model = model[:-6]
-    if model.endswith("-non-thinking"):
-        model = model[:-13]
-    if "-search" in model and "-non-thinking" in model:
-        model = model[:-20]
-    return model
+    return resolve_model_name(model)
 
 
 def _get_safety_settings(model: str) -> List[Dict[str, str]]:
@@ -233,7 +236,7 @@ def _filter_empty_parts(contents: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 def _build_payload(model: str, request: GeminiRequest) -> Dict[str, Any]:
     """构建请求payload"""
-    request_dict = request.model_dump(exclude_none=False)
+    request_dict = request.model_dump(exclude_none=True)
     if request.generationConfig:
         if request.generationConfig.maxOutputTokens is None:
             # 如果未指定最大输出长度，则不传递该字段，解决截断的问题
@@ -362,11 +365,10 @@ class GeminiChatService:
             response = await self.api_client.generate_content(payload, model, api_key)
             is_success = True
             status_code = 200
-            return self.response_handler.handle_response(response, model, stream=False)
+            return response
         except Exception as e:
             is_success = False
-            status_code = e.args[0]
-            error_log_msg = e.args[1]
+            status_code, error_log_msg = get_error_details(e)
             logger.error(f"Normal API call failed with error: {error_log_msg}")
 
             await add_error_log(
@@ -412,8 +414,7 @@ class GeminiChatService:
             return response
         except Exception as e:
             is_success = False
-            status_code = e.args[0]
-            error_log_msg = e.args[1]
+            status_code, error_log_msg = get_error_details(e)
             logger.error(f"Count tokens API call failed with error: {error_log_msg}")
 
             await add_error_log(
@@ -468,31 +469,37 @@ class GeminiChatService:
             start_time = time.perf_counter()
             current_attempt_key = api_key
             final_api_key = current_attempt_key
+            stream_started = False
             try:
                 async for line in self.api_client.stream_generate_content(
                     payload, model, current_attempt_key
                 ):
-                    # print(line)
-                    if line.startswith("data:"):
-                        line = line[6:]
-                        response_data = self.response_handler.handle_response(
-                            json.loads(line), model, stream=True
-                        )
-                        text = self._extract_text_from_response(response_data)
-                        # 如果有文本内容，且开启了流式输出优化器，则使用流式输出优化器处理
-                        if text and settings.STREAM_OPTIMIZER_ENABLED:
-                            # 使用流式输出优化器处理文本输出
-                            async for (
-                                optimized_chunk
-                            ) in gemini_optimizer.optimize_stream_output(
-                                text,
-                                lambda t: self._create_char_response(response_data, t),
-                                lambda c: "data: " + json.dumps(c) + "\n\n",
-                            ):
-                                yield optimized_chunk
-                        else:
-                            # 如果没有文本内容（如工具调用等），整块输出
-                            yield "data: " + json.dumps(response_data) + "\n\n"
+                    if not line.startswith("data:"):
+                        if line:
+                            stream_started = True
+                            yield f"{line}\n\n"
+                        continue
+
+                    payload_text = line[5:].strip()
+                    try:
+                        response_data = json.loads(payload_text)
+                    except json.JSONDecodeError:
+                        stream_started = True
+                        yield f"{line}\n\n"
+                        continue
+
+                    text = get_simple_text_part(response_data)
+                    if settings.STREAM_OPTIMIZER_ENABLED and text:
+                        async for optimized_chunk in gemini_optimizer.optimize_stream_output(
+                            text,
+                            lambda t: self._create_char_response(response_data, t),
+                            lambda c: "data: " + json.dumps(c) + "\n\n",
+                        ):
+                            stream_started = True
+                            yield optimized_chunk
+                    else:
+                        stream_started = True
+                        yield f"data: {json.dumps(response_data, separators=(',', ':'))}\n\n"
                 logger.info("Streaming completed successfully")
                 is_success = True
                 status_code = 200
@@ -500,8 +507,7 @@ class GeminiChatService:
             except Exception as e:
                 retries += 1
                 is_success = False
-                status_code = e.args[0]
-                error_log_msg = e.args[1]
+                status_code, error_log_msg = get_error_details(e)
                 logger.warning(
                     f"Streaming API call failed with error: {error_log_msg}. Attempt {retries} of {max_retries}"
                 )
@@ -518,8 +524,17 @@ class GeminiChatService:
                     request_datetime=request_datetime,
                 )
 
+                if stream_started:
+                    logger.error(
+                        "Streaming failed after output started; refusing to replay on another key."
+                    )
+                    raise
+
+                if not isinstance(e, UpstreamApiError) or not e.retryable:
+                    raise
+
                 api_key = await self.key_manager.handle_api_failure(
-                    current_attempt_key, retries
+                    current_attempt_key, retries, e
                 )
                 if api_key:
                     logger.info(

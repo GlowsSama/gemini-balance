@@ -1,28 +1,36 @@
 [Read this document in Chinese](README_ZH.md)
 
-# Gemini Balance - Gemini API Proxy and Load Balancer
+# Gemini Balance - Maintained Fork
 
 <p align="center">
-  <a href="https://trendshift.io/repositories/13692" target="_blank">
-    <img src="https://trendshift.io/api/badge/repositories/13692" alt="snailyp%2Fgemini-balance | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/>
-  </a>
-</p>
-
-<p align="center">
-  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.9%2B-blue.svg" alt="Python"></a>
-  <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/FastAPI-0.100%2B-green.svg" alt="FastAPI"></a>
+  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.12-blue.svg" alt="Python"></a>
+  <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/FastAPI-0.162-green.svg" alt="FastAPI"></a>
   <a href="https://www.uvicorn.org/"><img src="https://img.shields.io/badge/Uvicorn-running-purple.svg" alt="Uvicorn"></a>
-  <a href="https://t.me/+soaHax5lyI0wZDVl"><img src="https://img.shields.io/badge/Telegram-Group-blue.svg?logo=telegram" alt="Telegram Group"></a>
+  <a href="https://github.com/GlowsSama/gemini-balance/releases"><img src="https://img.shields.io/github/v/release/GlowsSama/gemini-balance" alt="Latest release"></a>
 </p>
 
-> ⚠️ **Important**: This project is licensed under the [CC BY-NC 4.0](LICENSE) license. **Any form of commercial resale service is prohibited**.
-> I have never sold this service on any platform. If you encounter someone selling this service, they are a reseller. Please do not be deceived.
+> **Maintenance fork**: This repository is maintained from
+> [snailyp/gemini-balance](https://github.com/snailyp/gemini-balance). It is not
+> the original upstream. Version `3.0.0` updates Gemini compatibility,
+> administrator authentication, retry behavior, dependencies, and deployment.
+>
+> **License**: This project remains licensed under
+> [CC BY-NC 4.0](LICENSE). Commercial use, resale, paid API hosting, and other
+> commercial distribution are prohibited. Preserve attribution to the original
+> author when redistributing or modifying the project.
 
 ---
 
 ## 📖 Project Introduction
 
-**Gemini Balance** is an application built with Python FastAPI, designed to provide proxy and load balancing functions for the Google Gemini API. It allows you to manage multiple Gemini API Keys and implement key rotation, authentication, model filtering, and status monitoring through simple configuration. Additionally, the project integrates image generation and multiple image hosting upload functions, and supports proxying in the OpenAI API format.
+**Gemini Balance** is a FastAPI service that proxies and load-balances Google
+Gemini API requests. It manages multiple Gemini and Vertex API keys, provides
+OpenAI-compatible endpoints, and includes an authenticated administration UI.
+
+The maintained fork focuses on forward-compatible request handling, native
+Gemini response passthrough, safe key rotation, and a deployment path that works
+without an external database. See [CHANGELOG.md](CHANGELOG.md) for the `3.0.0`
+changes and [SECURITY.md](SECURITY.md) before exposing the service publicly.
 
 <details>
 <summary>📂 View Project Structure</summary>
@@ -52,6 +60,10 @@ app/
 ## ✨ Feature Highlights
 
 *   **Multi-Key Load Balancing**: Supports configuring multiple Gemini API Keys (`API_KEYS`) for automatic sequential polling.
+*   **Authenticated Administration**: Configuration, key management, scheduler, statistics, and error-log APIs require `AUTH_TOKEN`.
+*   **Gemini Compatibility**: Sends upstream keys with `x-goog-api-key`, accepts forward-compatible request fields, and preserves native JSON/SSE responses.
+*   **Safe Retries**: Honors `Retry-After`, applies temporary cooldowns for `429`/`5xx`/network failures, and never replays a stream after output has started.
+*   **Model Aliases**: Use `MODEL_ALIASES` and combine `-search`, `-image`, and `-non-thinking` suffixes, such as `fast-search-image-non-thinking`.
 *   **Visual Configuration**: Configurations modified through the admin backend take effect immediately without restarting.
     ![Configuration Panel](files/image4.png)
 *   **Dual Protocol API Compatibility**: Supports both Gemini and OpenAI CHAT API formats.
@@ -77,7 +89,7 @@ app/
 *   **Automatic Model List Maintenance**: Automatically fetches and syncs the latest model lists from Gemini and OpenAI.
 *   **Proxy Support**: Supports HTTP/SOCKS5 proxies (`PROXIES`).
 *   **Docker Support**: Provides Docker images for both AMD and ARM architectures.
-    *   Image Address: `ghcr.io/snailyp/gemini-balance:latest`
+    *   Image Address: `ghcr.io/glowssama/gemini-balance:latest`
 
 ---
 
@@ -88,7 +100,8 @@ app/
 1.  **Get `docker-compose.yml`**:
     Download the `docker-compose.yml` file from the project repository.
 2.  **Prepare `.env` file**:
-    Copy `.env.example` to `.env` and configure it. Ensure `DATABASE_TYPE` is set to `mysql` and fill in the `MYSQL_*` details.
+    Copy `.env.example` to `.env`. Set `API_KEYS`, `ALLOWED_TOKENS`, and a strong,
+    random `AUTH_TOKEN`. SQLite is the default and requires no database service.
 3.  **Start Services**:
     In the directory containing `docker-compose.yml` and `.env`, run:
     ```bash
@@ -99,27 +112,27 @@ app/
 
 1.  **Pull Image**:
     ```bash
-    docker pull ghcr.io/snailyp/gemini-balance:latest
+    docker pull ghcr.io/glowssama/gemini-balance:latest
     ```
 2.  **Prepare `.env` file**:
     Copy `.env.example` to `.env` and configure it.
 3.  **Run Container**:
     ```bash
     docker run -d -p 8000:8000 --name gemini-balance \
-    -v ./data:/app/data \
+    -v gemini-balance-data:/app/data \
     --env-file .env \
-    ghcr.io/snailyp/gemini-balance:latest
+    ghcr.io/glowssama/gemini-balance:latest
     ```
     *   `-d`: Detached mode.
     *   `-p 8000:8000`: Map container port 8000 to host.
-    *   `-v ./data:/app/data`: Mount volume for persistent data.
+    *   `-v gemini-balance-data:/app/data`: Mount a named volume for SQLite data and persistent files.
     *   `--env-file .env`: Load environment variables.
 
 ### Option 3: Local Development
 
 1.  **Clone and Install**:
     ```bash
-    git clone https://github.com/snailyp/gemini-balance.git
+    git clone https://github.com/GlowsSama/gemini-balance.git
     cd gemini-balance
     pip install -r requirements.txt
     ```
@@ -171,7 +184,7 @@ This endpoint is directly forwarded to official OpenAI Compatible API format end
 | Configuration Item | Description | Default Value |
 | :--- | :--- | :--- |
 | **Database** | | |
-| `DATABASE_TYPE` | `mysql` or `sqlite` | `mysql` |
+| `DATABASE_TYPE` | `mysql` or `sqlite` | `sqlite` |
 | `SQLITE_DATABASE` | Path for SQLite database file | `default_db` |
 | `MYSQL_HOST` | MySQL host address | `localhost` |
 | `MYSQL_SOCKET` | MySQL socket address | `/var/run/mysqld/mysqld.sock` |
@@ -184,6 +197,8 @@ This endpoint is directly forwarded to official OpenAI Compatible API format end
 | `ALLOWED_TOKENS` | **Required**, list of access tokens | `[]` |
 | `AUTH_TOKEN` | Super admin token, defaults to the first of `ALLOWED_TOKENS` | `sk-123456` |
 | `ADMIN_SESSION_EXPIRE` | Admin session expiration time in seconds (5 minutes to 24 hours) | `3600` |
+| `ADMIN_COOKIE_SECURE` | Force the admin cookie `Secure` flag; defaults to the request scheme | auto |
+| `CORS_ALLOW_ORIGINS` | Exact browser origins allowed to call the API | `[]` |
 | `TEST_MODEL` | Model for testing key validity | `gemini-2.5-flash-lite` |
 | `IMAGE_MODELS` | Models supporting image generation | `["gemini-2.0-flash-exp", "gemini-2.5-flash-image-preview"]` |
 | `SEARCH_MODELS` | Models supporting web search | `["gemini-2.5-flash","gemini-2.5-pro"]` |
@@ -193,12 +208,15 @@ This endpoint is directly forwarded to official OpenAI Compatible API format end
 | `SHOW_THINKING_PROCESS` | Display model's thinking process | `true` |
 | `THINKING_MODELS` | Models supporting thinking process | `[]` |
 | `THINKING_BUDGET_MAP` | Budget map for thinking function (model:budget) | `{}` |
+| `MODEL_ALIASES` | Alias-to-model mapping, for example `{"fast":"gemini-2.5-flash"}` | `{}` |
 | `URL_NORMALIZATION_ENABLED` | Enable smart URL routing | `false` |
 | `URL_CONTEXT_ENABLED` | Enable URL context understanding | `false` |
 | `URL_CONTEXT_MODELS` | Models supporting URL context | `[]` |
 | `BASE_URL` | Gemini API base URL | `https://generativelanguage.googleapis.com/v1beta` |
 | `MAX_FAILURES` | Max failures allowed per key | `3` |
 | `MAX_RETRIES` | Max retries for failed API requests | `3` |
+| `KEY_COOLDOWN_SECONDS` | Cooldown after a rate-limit response | `60` |
+| `KEY_SERVER_ERROR_COOLDOWN_SECONDS` | Cooldown after a network error or upstream `5xx` | `5` |
 | `CHECK_INTERVAL_HOURS` | Interval (hours) to re-check disabled keys | `1` |
 | `TIMEZONE` | Application timezone | `Asia/Shanghai` |
 | `TIME_OUT` | Request timeout (seconds) | `300` |
@@ -254,7 +272,7 @@ Pull Requests or Issues are welcome.
 
 ## ⭐ Star History
 
-[![Star History Chart](https://api.star-history.com/svg?repos=snailyp/gemini-balance&type=Date)](https://star-history.com/#snailyp/gemini-balance&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=GlowsSama/gemini-balance&type=Date)](https://star-history.com/#GlowsSama/gemini-balance&Date)
 
 ## 🎉 Special Thanks
 
@@ -282,7 +300,8 @@ CDN acceleration and security protection for this project are sponsored by [Tenc
 
 ## 🎁 Project Support
 
-If you find this project helpful, consider supporting me via [Afdian](https://afdian.com/a/snaily).
+This support link belongs to the original author. The maintenance fork does not
+collect donations: [Afdian](https://afdian.com/a/snaily).
 
 ## License
 

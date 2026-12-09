@@ -1,9 +1,11 @@
 import asyncio
 import random
+import time
 from itertools import cycle
-from typing import Dict, Union
+from typing import Dict, Optional, Set, Union
 
 from app.config.config import settings
+from app.exception.upstream import UpstreamApiError
 from app.log.logger import get_key_manager_logger
 from app.utils.helpers import redact_key_for_logging
 
@@ -24,6 +26,10 @@ class KeyManager:
         self.vertex_key_failure_counts: Dict[str, int] = {
             key: 0 for key in vertex_api_keys
         }
+        self.key_cooldowns: Dict[str, float] = {}
+        self.vertex_key_cooldowns: Dict[str, float] = {}
+        self.disabled_keys: Set[str] = set()
+        self.disabled_vertex_keys: Set[str] = set()
         self.MAX_FAILURES = settings.MAX_FAILURES
         self.paid_key = settings.PAID_KEY
 
@@ -43,34 +49,52 @@ class KeyManager:
     async def is_key_valid(self, key: str) -> bool:
         """检查key是否有效"""
         async with self.failure_count_lock:
-            return self.key_failure_counts[key] < self.MAX_FAILURES
+            if key not in self.key_failure_counts or key in self.disabled_keys:
+                return False
+            if self.key_failure_counts[key] >= self.MAX_FAILURES:
+                return False
+            return self.key_cooldowns.get(key, 0) <= time.time()
 
     async def is_vertex_key_valid(self, key: str) -> bool:
         """检查 Vertex key 是否有效"""
         async with self.vertex_failure_count_lock:
-            return self.vertex_key_failure_counts[key] < self.MAX_FAILURES
+            if (
+                key not in self.vertex_key_failure_counts
+                or key in self.disabled_vertex_keys
+            ):
+                return False
+            if self.vertex_key_failure_counts[key] >= self.MAX_FAILURES:
+                return False
+            return self.vertex_key_cooldowns.get(key, 0) <= time.time()
 
     async def reset_failure_counts(self):
         """重置所有key的失败计数"""
         async with self.failure_count_lock:
             for key in self.key_failure_counts:
                 self.key_failure_counts[key] = 0
+            self.key_cooldowns.clear()
+            self.disabled_keys.clear()
 
     async def reset_vertex_failure_counts(self):
         """重置所有 Vertex key 的失败计数"""
         async with self.vertex_failure_count_lock:
             for key in self.vertex_key_failure_counts:
                 self.vertex_key_failure_counts[key] = 0
+            self.vertex_key_cooldowns.clear()
+            self.disabled_vertex_keys.clear()
 
     async def reset_key_failure_count(self, key: str) -> bool:
         """重置指定key的失败计数"""
         async with self.failure_count_lock:
             if key in self.key_failure_counts:
                 self.key_failure_counts[key] = 0
+                self.key_cooldowns.pop(key, None)
+                self.disabled_keys.discard(key)
                 logger.info(f"Reset failure count for key: {redact_key_for_logging(key)}")
                 return True
             logger.warning(
-                f"Attempt to reset failure count for non-existent key: {key}"
+                "Attempt to reset failure count for non-existent key: %s",
+                redact_key_for_logging(key),
             )
             return False
 
@@ -79,15 +103,20 @@ class KeyManager:
         async with self.vertex_failure_count_lock:
             if key in self.vertex_key_failure_counts:
                 self.vertex_key_failure_counts[key] = 0
+                self.vertex_key_cooldowns.pop(key, None)
+                self.disabled_vertex_keys.discard(key)
                 logger.info(f"Reset failure count for Vertex key: {redact_key_for_logging(key)}")
                 return True
             logger.warning(
-                f"Attempt to reset failure count for non-existent Vertex key: {key}"
+                "Attempt to reset failure count for non-existent Vertex key: %s",
+                redact_key_for_logging(key),
             )
             return False
 
     async def get_next_working_key(self) -> str:
         """获取下一可用的API key"""
+        if not self.api_keys:
+            return ""
         initial_key = await self.get_next_key()
         current_key = initial_key
 
@@ -97,10 +126,12 @@ class KeyManager:
 
             current_key = await self.get_next_key()
             if current_key == initial_key:
-                return current_key
+                return ""
 
     async def get_next_working_vertex_key(self) -> str:
         """获取下一可用的 Vertex Express API key"""
+        if not self.vertex_api_keys:
+            return ""
         initial_key = await self.get_next_vertex_key()
         current_key = initial_key
 
@@ -110,29 +141,118 @@ class KeyManager:
 
             current_key = await self.get_next_vertex_key()
             if current_key == initial_key:
-                return current_key
+                return ""
 
-    async def handle_api_failure(self, api_key: str, retries: int) -> str:
+    async def handle_api_failure(
+        self,
+        api_key: str,
+        retries: int,
+        error: Optional[Exception] = None,
+    ) -> str:
         """处理API调用失败"""
         async with self.failure_count_lock:
-            self.key_failure_counts[api_key] += 1
-            if self.key_failure_counts[api_key] >= self.MAX_FAILURES:
+            if api_key not in self.key_failure_counts:
+                return ""
+
+            now = time.time()
+            status_code = error.status_code if isinstance(error, UpstreamApiError) else None
+            if status_code in {401, 403}:
+                self.disabled_keys.add(api_key)
+                self.key_failure_counts[api_key] = self.MAX_FAILURES
                 logger.warning(
-                    f"API key {redact_key_for_logging(api_key)} has failed {self.MAX_FAILURES} times"
+                    "API key %s was disabled after authentication error %s",
+                    redact_key_for_logging(api_key),
+                    status_code,
                 )
+            elif status_code == 429:
+                retry_after = error.retry_after_seconds if isinstance(error, UpstreamApiError) else None
+                cooldown = retry_after or settings.KEY_COOLDOWN_SECONDS
+                self.key_cooldowns[api_key] = now + max(1.0, cooldown)
+                logger.warning(
+                    "API key %s is cooling down for %.1f seconds after rate limiting",
+                    redact_key_for_logging(api_key),
+                    cooldown,
+                )
+            elif status_code == 0 or (status_code is not None and status_code >= 500):
+                self.key_cooldowns[api_key] = (
+                    now + settings.KEY_SERVER_ERROR_COOLDOWN_SECONDS
+                )
+            elif status_code is not None:
+                logger.info(
+                    "Not penalizing API key %s for non-retryable error %s",
+                    redact_key_for_logging(api_key),
+                    status_code,
+                )
+                return ""
+            else:
+                self.key_failure_counts[api_key] += 1
+                if self.key_failure_counts[api_key] >= self.MAX_FAILURES:
+                    self.disabled_keys.add(api_key)
+                    logger.warning(
+                        f"API key {redact_key_for_logging(api_key)} has failed {self.MAX_FAILURES} times"
+                    )
         if retries < settings.MAX_RETRIES:
             return await self.get_next_working_key()
-        else:
-            return ""
+        return ""
 
-    async def handle_vertex_api_failure(self, api_key: str, retries: int) -> str:
+    async def handle_vertex_api_failure(
+        self,
+        api_key: str,
+        retries: int,
+        error: Optional[Exception] = None,
+    ) -> str:
         """处理 Vertex Express API 调用失败"""
         async with self.vertex_failure_count_lock:
-            self.vertex_key_failure_counts[api_key] += 1
-            if self.vertex_key_failure_counts[api_key] >= self.MAX_FAILURES:
+            if api_key not in self.vertex_key_failure_counts:
+                return ""
+            status_code = error.status_code if isinstance(error, UpstreamApiError) else None
+            if status_code in {401, 403}:
+                self.disabled_vertex_keys.add(api_key)
+                self.vertex_key_failure_counts[api_key] = self.MAX_FAILURES
                 logger.warning(
-                    f"Vertex Express API key {redact_key_for_logging(api_key)} has failed {self.MAX_FAILURES} times"
+                    "Vertex API key %s was disabled after authentication error %s",
+                    redact_key_for_logging(api_key),
+                    status_code,
                 )
+            elif status_code == 429:
+                retry_after = (
+                    error.retry_after_seconds
+                    if isinstance(error, UpstreamApiError)
+                    else None
+                )
+                cooldown = retry_after or settings.KEY_COOLDOWN_SECONDS
+                self.vertex_key_cooldowns[api_key] = (
+                    time.time() + max(1.0, cooldown)
+                )
+                logger.warning(
+                    "Vertex API key %s is cooling down for %.1f seconds after rate limiting",
+                    redact_key_for_logging(api_key),
+                    cooldown,
+                )
+            elif status_code == 0 or (status_code is not None and status_code >= 500):
+                self.vertex_key_cooldowns[api_key] = (
+                    time.time() + settings.KEY_SERVER_ERROR_COOLDOWN_SECONDS
+                )
+            elif status_code is not None:
+                logger.info(
+                    "Not penalizing Vertex API key %s for non-retryable error %s",
+                    redact_key_for_logging(api_key),
+                    status_code,
+                )
+                return ""
+            else:
+                self.vertex_key_failure_counts[api_key] += 1
+                if self.vertex_key_failure_counts[api_key] >= self.MAX_FAILURES:
+                    self.disabled_vertex_keys.add(api_key)
+                    logger.warning(
+                        "Vertex API key %s has failed %s times",
+                        redact_key_for_logging(api_key),
+                        self.MAX_FAILURES,
+                    )
+
+        if retries < settings.MAX_RETRIES:
+            return await self.get_next_working_vertex_key()
+        return ""
 
     def get_fail_count(self, key: str) -> int:
         """获取指定密钥的失败次数"""
@@ -149,8 +269,16 @@ class KeyManager:
             for key in self.api_keys:
                 all_keys[key] = self.key_failure_counts.get(key, 0)
         
-        valid_keys = {k: v for k, v in all_keys.items() if v < self.MAX_FAILURES}
-        invalid_keys = {k: v for k, v in all_keys.items() if v >= self.MAX_FAILURES}
+        valid_keys = {
+            k: v
+            for k, v in all_keys.items()
+            if v < self.MAX_FAILURES and k not in self.disabled_keys
+        }
+        invalid_keys = {
+            k: v
+            for k, v in all_keys.items()
+            if v >= self.MAX_FAILURES or k in self.disabled_keys
+        }
         
         return {"valid_keys": valid_keys, "invalid_keys": invalid_keys, "all_keys": all_keys}
 
@@ -162,7 +290,7 @@ class KeyManager:
         async with self.failure_count_lock:
             for key in self.api_keys:
                 fail_count = self.key_failure_counts[key]
-                if fail_count < self.MAX_FAILURES:
+                if fail_count < self.MAX_FAILURES and key not in self.disabled_keys:
                     valid_keys[key] = fail_count
                 else:
                     invalid_keys[key] = fail_count
@@ -177,7 +305,10 @@ class KeyManager:
         async with self.vertex_failure_count_lock:
             for key in self.vertex_api_keys:
                 fail_count = self.vertex_key_failure_counts[key]
-                if fail_count < self.MAX_FAILURES:
+                if (
+                    fail_count < self.MAX_FAILURES
+                    and key not in self.disabled_vertex_keys
+                ):
                     valid_keys[key] = fail_count
                 else:
                     invalid_keys[key] = fail_count
@@ -187,32 +318,49 @@ class KeyManager:
         """获取第一个有效的API key"""
         async with self.failure_count_lock:
             for key in self.key_failure_counts:
-                if self.key_failure_counts[key] < self.MAX_FAILURES:
+                if (
+                    self.key_failure_counts[key] < self.MAX_FAILURES
+                    and key not in self.disabled_keys
+                    and self.key_cooldowns.get(key, 0) <= time.time()
+                ):
                     return key
-        if self.api_keys:
-            return self.api_keys[0]
-        if not self.api_keys:
-            logger.warning("API key list is empty, cannot get first valid key.")
-            return ""
-        return self.api_keys[0]
+        logger.warning("No valid API key is currently available.")
+        return ""
 
     async def get_random_valid_key(self) -> str:
         """获取随机的有效API key"""
         valid_keys = []
         async with self.failure_count_lock:
             for key in self.key_failure_counts:
-                if self.key_failure_counts[key] < self.MAX_FAILURES:
+                if (
+                    self.key_failure_counts[key] < self.MAX_FAILURES
+                    and key not in self.disabled_keys
+                    and self.key_cooldowns.get(key, 0) <= time.time()
+                ):
                     valid_keys.append(key)
         
         if valid_keys:
             return random.choice(valid_keys)
         
-        # 如果没有有效的key，返回第一个key作为fallback
-        if self.api_keys:
-            logger.warning("No valid keys available, returning first key as fallback.")
-            return self.api_keys[0]
-        
         logger.warning("API key list is empty, cannot get random valid key.")
+        return ""
+
+    async def get_random_valid_vertex_key(self) -> str:
+        """获取随机的有效 Vertex Express API key"""
+        valid_keys = []
+        async with self.vertex_failure_count_lock:
+            for key in self.vertex_key_failure_counts:
+                if (
+                    self.vertex_key_failure_counts[key] < self.MAX_FAILURES
+                    and key not in self.disabled_vertex_keys
+                    and self.vertex_key_cooldowns.get(key, 0) <= time.time()
+                ):
+                    valid_keys.append(key)
+
+        if valid_keys:
+            return random.choice(valid_keys)
+
+        logger.warning("No valid Vertex Express API key is currently available.")
         return ""
 
 

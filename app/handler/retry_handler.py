@@ -3,6 +3,7 @@ from functools import wraps
 from typing import Callable, TypeVar
 
 from app.config.config import settings
+from app.exception.upstream import UpstreamApiError
 from app.log.logger import get_retry_logger
 from app.utils.helpers import redact_key_for_logging
 
@@ -13,8 +14,9 @@ logger = get_retry_logger()
 class RetryHandler:
     """重试处理装饰器"""
 
-    def __init__(self, key_arg: str = "api_key"):
+    def __init__(self, key_arg: str = "api_key", failure_handler: str = "api"):
         self.key_arg = key_arg
+        self.failure_handler = failure_handler
 
     def __call__(self, func: Callable[..., T]) -> Callable[..., T]:
         @wraps(func)
@@ -27,6 +29,9 @@ class RetryHandler:
                     return await func(*args, **kwargs)
                 except Exception as e:
                     last_exception = e
+                    if not isinstance(e, UpstreamApiError) or not e.retryable:
+                        raise
+
                     logger.warning(
                         f"API call failed with error: {str(e)}. Attempt {retries} of {settings.MAX_RETRIES}"
                     )
@@ -35,7 +40,14 @@ class RetryHandler:
                     key_manager = kwargs.get("key_manager")
                     if key_manager:
                         old_key = kwargs.get(self.key_arg)
-                        new_key = await key_manager.handle_api_failure(old_key, retries)
+                        if self.failure_handler == "vertex":
+                            new_key = await key_manager.handle_vertex_api_failure(
+                                old_key, retries, e
+                            )
+                        else:
+                            new_key = await key_manager.handle_api_failure(
+                                old_key, retries, e
+                            )
                         if new_key:
                             kwargs[self.key_arg] = new_key
                             logger.info(f"Switched to new API key: {redact_key_for_logging(new_key)}")

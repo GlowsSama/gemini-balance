@@ -15,6 +15,7 @@ from app.domain.gemini_models import (
     ResetSelectedKeysRequest,
     VerifySelectedKeysRequest,
 )
+from app.exception.upstream import get_error_details
 from app.handler.error_handler import handle_route_errors
 from app.handler.retry_handler import RetryHandler
 from app.log.logger import get_gemini_logger
@@ -40,7 +41,10 @@ async def get_key_manager():
 
 async def get_next_working_key(key_manager: KeyManager = Depends(get_key_manager)):
     """获取下一个可用的API密钥"""
-    return await key_manager.get_next_working_key()
+    api_key = await key_manager.get_next_working_key()
+    if not api_key:
+        raise HTTPException(status_code=503, detail="No valid API keys available")
+    return api_key
 
 
 async def get_chat_service(key_manager: KeyManager = Depends(get_key_manager)):
@@ -67,10 +71,8 @@ async def list_models(
     try:
         api_key = await key_manager.get_random_valid_key()
         if not api_key:
-            raise HTTPException(
-                status_code=503, detail="No valid API keys available to fetch models."
-            )
-        logger.info(f"Using allowed token: {allowed_token}")
+            raise HTTPException(status_code=503, detail="No valid API keys available")
+        logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")
         logger.info(f"Using API key: {redact_key_for_logging(api_key)}")
 
         models_data = await model_service.get_gemini_models(api_key)
@@ -156,7 +158,7 @@ async def generate_content(
                 logger.info(f"TTS responseModalities: {response_modalities}")
                 logger.info(f"TTS speechConfig: {speech_config}")
 
-        logger.info(f"Using allowed token: {allowed_token}")
+        logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")
         logger.info(f"Using API key: {redact_key_for_logging(api_key)}")
 
         if not await model_service.check_model_support(model_name):
@@ -205,7 +207,7 @@ async def stream_generate_content(
             f"Handling Gemini streaming content generation for model: {model_name}"
         )
         logger.debug(f"Request: \n{request.model_dump_json(indent=2)}")
-        logger.info(f"Using allowed token: {allowed_token}")
+        logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")
         logger.info(f"Using API key: {redact_key_for_logging(api_key)}")
 
         if not await model_service.check_model_support(model_name):
@@ -217,27 +219,20 @@ async def stream_generate_content(
             model=model_name, request=request, api_key=api_key
         )
         try:
-            # 尝试获取第一条数据，判断是正常 SSE（data: 前缀）还是错误 JSON
             first_chunk = await raw_stream.__anext__()
         except StopAsyncIteration:
-            # 如果流直接结束，退回标准 SSE 输出
-            return StreamingResponse(raw_stream, media_type="text/event-stream")
-        except Exception as e:
-            # 初始化流异常，直接返回 500 错误
-            return JSONResponse(
-                content={"error": {"code": e.args[0], "message": e.args[1]}},
-                status_code=e.args[0],
-            )
+            async def empty_stream():
+                return
+                yield
 
-        # 如果以 "data:" 开头，代表正常 SSE，将首块和后续块一起发送
-        if isinstance(first_chunk, str) and first_chunk.startswith("data:"):
+            return StreamingResponse(empty_stream(), media_type="text/event-stream")
 
-            async def combined():
-                yield first_chunk
-                async for chunk in raw_stream:
-                    yield chunk
+        async def combined():
+            yield first_chunk
+            async for chunk in raw_stream:
+                yield chunk
 
-            return StreamingResponse(combined(), media_type="text/event-stream")
+        return StreamingResponse(combined(), media_type="text/event-stream")
 
 
 @router.post("/models/{model_name}:countTokens")
@@ -258,7 +253,7 @@ async def count_tokens(
     ):
         logger.info(f"Handling Gemini token count request for model: {model_name}")
         logger.debug(f"Request: \n{request.model_dump_json(indent=2)}")
-        logger.info(f"Using allowed token: {allowed_token}")
+        logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")
         logger.info(f"Using API key: {redact_key_for_logging(api_key)}")
 
         if not await model_service.check_model_support(model_name):
@@ -290,7 +285,7 @@ async def embed_content(
     ):
         logger.info(f"Handling Gemini embedding request for model: {model_name}")
         logger.debug(f"Request: \n{request.model_dump_json(indent=2)}")
-        logger.info(f"Using allowed token: {allowed_token}")
+        logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")
         logger.info(f"Using API key: {redact_key_for_logging(api_key)}")
 
         if not await model_service.check_model_support(model_name):
@@ -324,7 +319,7 @@ async def batch_embed_contents(
     ):
         logger.info(f"Handling Gemini batch embedding request for model: {model_name}")
         logger.debug(f"Request: \n{request.model_dump_json(indent=2)}")
-        logger.info(f"Using allowed token: {allowed_token}")
+        logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")
         logger.info(f"Using API key: {redact_key_for_logging(api_key)}")
 
         if not await model_service.check_model_support(model_name):
@@ -340,7 +335,9 @@ async def batch_embed_contents(
 
 @router.post("/reset-all-fail-counts")
 async def reset_all_key_fail_counts(
-    key_type: str = None, key_manager: KeyManager = Depends(get_key_manager)
+    key_type: str = None,
+    key_manager: KeyManager = Depends(get_key_manager),
+    _admin: str = Depends(security_service.verify_admin),
 ):
     """批量重置Gemini API密钥的失败计数，可选择性地仅重置有效或无效密钥"""
     logger.info("-" * 50 + "reset_all_gemini_key_fail_counts" + "-" * 50)
@@ -389,6 +386,7 @@ async def reset_all_key_fail_counts(
 async def reset_selected_key_fail_counts(
     request: ResetSelectedKeysRequest,
     key_manager: KeyManager = Depends(get_key_manager),
+    _admin: str = Depends(security_service.verify_admin),
 ):
     """批量重置选定Gemini API密钥的失败计数"""
     logger.info("-" * 50 + "reset_selected_gemini_key_fail_counts" + "-" * 50)
@@ -454,7 +452,9 @@ async def reset_selected_key_fail_counts(
 
 @router.post("/reset-fail-count/{api_key}")
 async def reset_key_fail_count(
-    api_key: str, key_manager: KeyManager = Depends(get_key_manager)
+    api_key: str,
+    key_manager: KeyManager = Depends(get_key_manager),
+    _admin: str = Depends(security_service.verify_admin),
 ):
     """重置指定Gemini API密钥的失败计数"""
     logger.info("-" * 50 + "reset_gemini_key_fail_count" + "-" * 50)
@@ -481,6 +481,7 @@ async def verify_key(
     api_key: str,
     chat_service: GeminiChatService = Depends(get_chat_service),
     key_manager: KeyManager = Depends(get_key_manager),
+    _admin: str = Depends(security_service.verify_admin),
 ):
     """验证Gemini API密钥的有效性"""
     logger.info("-" * 50 + "verify_gemini_key" + "-" * 50)
@@ -508,14 +509,20 @@ async def verify_key(
     except Exception as e:
         logger.error(f"Key verification failed: {str(e)}")
 
-        async with key_manager.failure_count_lock:
-            if api_key in key_manager.key_failure_counts:
-                key_manager.key_failure_counts[api_key] += 1
-                logger.warning(
-                    f"Verification exception for key: {redact_key_for_logging(api_key)}, incrementing failure count"
-                )
+        error_code, error_message = get_error_details(e)
+        await key_manager.handle_api_failure(
+            api_key, settings.MAX_RETRIES, error=e
+        )
+        logger.warning(
+            "Verification exception for key %s: %s (status %s)",
+            redact_key_for_logging(api_key),
+            error_message,
+            error_code,
+        )
 
-        return JSONResponse({"status": "invalid", "error": e.args[1]})
+        return JSONResponse(
+            {"status": "invalid", "error": error_message, "error_code": error_code}
+        )
 
 
 @router.post("/verify-selected-keys")
@@ -523,6 +530,7 @@ async def verify_selected_keys(
     request: VerifySelectedKeysRequest,
     chat_service: GeminiChatService = Depends(get_chat_service),
     key_manager: KeyManager = Depends(get_key_manager),
+    _admin: str = Depends(security_service.verify_admin),
 ):
     """批量验证选定Gemini API密钥的有效性"""
     logger.info("-" * 50 + "verify_selected_gemini_keys" + "-" * 50)
@@ -559,22 +567,17 @@ async def verify_selected_keys(
             await key_manager.reset_key_failure_count(api_key)
             return api_key, "valid", None
         except Exception as e:
-            error_message = e.args[1]
+            error_code, error_message = get_error_details(e)
             logger.warning(
                 f"Key verification failed for {redact_key_for_logging(api_key)}: {error_message}"
             )
-            async with key_manager.failure_count_lock:
-                if api_key in key_manager.key_failure_counts:
-                    key_manager.key_failure_counts[api_key] += 1
-                    logger.warning(
-                        f"Bulk verification exception for key: {redact_key_for_logging(api_key)}, incrementing failure count"
-                    )
-                else:
-                    key_manager.key_failure_counts[api_key] = 1
-                    logger.warning(
-                        f"Bulk verification exception for key: {redact_key_for_logging(api_key)}, initializing failure count to 1"
-                    )
-            failed_keys[api_key] = {"error_message": e.args[1], "error_code": e.args[0]}
+            await key_manager.handle_api_failure(
+                api_key, settings.MAX_RETRIES, error=e
+            )
+            failed_keys[api_key] = {
+                "error_message": error_message,
+                "error_code": error_code,
+            }
             return api_key, "invalid", error_message
 
     tasks = [_verify_single_key(key) for key in keys_to_verify]

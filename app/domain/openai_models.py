@@ -1,10 +1,12 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from typing import Any, Dict, List, Optional, Union
 
 from app.core.constants import DEFAULT_MODEL, DEFAULT_TEMPERATURE, DEFAULT_TOP_K, DEFAULT_TOP_P
 
 
 class ChatRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     messages: List[dict]
     model: str = DEFAULT_MODEL
     temperature: Optional[float] = DEFAULT_TEMPERATURE
@@ -21,12 +23,16 @@ class ChatRequest(BaseModel):
 
 
 class EmbeddingRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     input: Union[str, List[str]]
     model: str = "text-embedding-004"
     encoding_format: Optional[str] = "float"
 
 
 class ImageGenerationRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     model: str = "imagen-3.0-generate-002"
     prompt: str = ""
     n: int = 1
@@ -37,6 +43,8 @@ class ImageGenerationRequest(BaseModel):
 
 
 class TTSRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     model: str = "gemini-2.5-flash-preview-tts"
     input: str
     voice: str = "Kore"

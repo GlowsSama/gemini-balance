@@ -8,6 +8,7 @@ from app.database.services import (
     add_request_log,
 )
 from app.domain.openai_models import ChatRequest, ImageGenerationRequest
+from app.exception.upstream import UpstreamApiError, get_error_details
 from app.log.logger import get_openai_compatible_logger
 from app.service.client.api_client import OpenaiApiClient
 from app.service.key.key_manager import KeyManager
@@ -78,8 +79,7 @@ class OpenAICompatiableService:
             return response
         except Exception as e:
             is_success = False
-            status_code = e.args[0]
-            error_log_msg = e.args[1]
+            status_code, error_log_msg = get_error_details(e)
             logger.error(f"Normal API call failed with error: {error_log_msg}")
 
             await add_error_log(
@@ -111,19 +111,18 @@ class OpenAICompatiableService:
         max_retries = settings.MAX_RETRIES
         is_success = False
         status_code = None
-        final_api_key = api_key
 
         while retries < max_retries:
             start_time = time.perf_counter()
             request_datetime = datetime.datetime.now()
             current_attempt_key = api_key
-            final_api_key = current_attempt_key
+            stream_started = False
             try:
                 async for line in self.api_client.stream_generate_content(
                     payload, current_attempt_key
                 ):
                     if line.startswith("data:"):
-                        # print(line)
+                        stream_started = True
                         yield line + "\n\n"
                 logger.info("Streaming completed successfully")
                 is_success = True
@@ -132,8 +131,7 @@ class OpenAICompatiableService:
             except Exception as e:
                 retries += 1
                 is_success = False
-                status_code = e.args[0]
-                error_log_msg = e.args[1]
+                status_code, error_log_msg = get_error_details(e)
                 logger.warning(
                     f"Streaming API call failed with error: {error_log_msg}. Attempt {retries} of {max_retries}"
                 )
@@ -150,9 +148,18 @@ class OpenAICompatiableService:
                     request_datetime=request_datetime,
                 )
 
+                if stream_started:
+                    logger.error(
+                        "Streaming failed after output started; refusing to replay on another key."
+                    )
+                    raise
+
+                if not isinstance(e, UpstreamApiError) or not e.retryable:
+                    raise
+
                 if self.key_manager:
                     api_key = await self.key_manager.handle_api_failure(
-                        current_attempt_key, retries
+                        current_attempt_key, retries, error=e
                     )
                     if api_key:
                         logger.info(
@@ -164,8 +171,9 @@ class OpenAICompatiableService:
                         )
                         raise
                 else:
-                    logger.error("KeyManager not available for retry logic.")
-                    break
+                    raise RuntimeError(
+                        "KeyManager not available for streaming retry"
+                    ) from e
 
                 if retries >= max_retries:
                     logger.error(f"Max retries ({max_retries}) reached for streaming.")
@@ -175,7 +183,7 @@ class OpenAICompatiableService:
                 latency_ms = int((end_time - start_time) * 1000)
                 await add_request_log(
                     model_name=model,
-                    api_key=final_api_key,
+                    api_key=current_attempt_key,
                     is_success=is_success,
                     status_code=status_code,
                     latency_ms=latency_ms,

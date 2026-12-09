@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Response
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 
 from app.config.config import settings
 from app.core.security import SecurityService
@@ -37,7 +37,10 @@ async def get_key_manager():
 async def get_next_working_key_wrapper(
     key_manager: KeyManager = Depends(get_key_manager),
 ):
-    return await key_manager.get_next_working_key()
+    api_key = await key_manager.get_next_working_key()
+    if not api_key:
+        raise HTTPException(status_code=503, detail="No valid API keys available")
+    return api_key
 
 
 async def get_openai_chat_service(key_manager: KeyManager = Depends(get_key_manager)):
@@ -61,7 +64,9 @@ async def list_models(
     async with handle_route_errors(logger, operation_name):
         logger.info("Handling models list request")
         api_key = await key_manager.get_random_valid_key()
-        logger.info(f"Using allowed token: {allowed_token}")
+        if not api_key:
+            raise HTTPException(status_code=503, detail="No valid API keys available")
+        logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")
         logger.info(f"Using API key: {redact_key_for_logging(api_key)}")
         return await model_service.get_gemini_openai_models(api_key)
 
@@ -86,7 +91,7 @@ async def chat_completion(
     async with handle_route_errors(logger, operation_name):
         logger.info(f"Handling chat completion request for model: {request.model}")
         logger.debug(f"Request: \n{request.model_dump_json(indent=2)}")
-        logger.info(f"Using allowed token: {allowed_token}")
+        logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")
         logger.info(f"Using API key: {redact_key_for_logging(current_api_key)}")
 
         if not await model_service.check_model_support(request.model):
@@ -106,27 +111,22 @@ async def chat_completion(
 
         if request.stream:
             try:
-                # 尝试获取第一条数据，判断是正常 SSE（data: 前缀）还是错误 JSON
                 first_chunk = await raw_response.__anext__()
             except StopAsyncIteration:
-                # 如果流直接结束，退回标准 SSE 输出
-                return StreamingResponse(raw_response, media_type="text/event-stream")
-            except Exception as e:
-                # 初始化流异常，直接返回 500 错误
-                return JSONResponse(
-                    content={"error": {"code": e.args[0], "message": e.args[1]}},
-                    status_code=e.args[0],
+                async def empty_stream():
+                    return
+                    yield
+
+                return StreamingResponse(
+                    empty_stream(), media_type="text/event-stream"
                 )
 
-            # 如果以 "data:" 开头，代表正常 SSE，将首块和后续块一起发送
-            if isinstance(first_chunk, str) and first_chunk.startswith("data:"):
+            async def combined():
+                yield first_chunk
+                async for chunk in raw_response:
+                    yield chunk
 
-                async def combined():
-                    yield first_chunk
-                    async for chunk in raw_response:
-                        yield chunk
-
-                return StreamingResponse(combined(), media_type="text/event-stream")
+            return StreamingResponse(combined(), media_type="text/event-stream")
         else:
             return raw_response
 
@@ -141,7 +141,7 @@ async def generate_image(
     operation_name = "generate_image"
     async with handle_route_errors(logger, operation_name):
         logger.info(f"Handling image generation request for prompt: {request.prompt}")
-        logger.info(f"Using allowed token: {allowed_token}")
+        logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")
         response = image_create_service.generate_images(request)
         return response
 
@@ -158,7 +158,9 @@ async def embedding(
     async with handle_route_errors(logger, operation_name):
         logger.info(f"Handling embedding request for model: {request.model}")
         api_key = await key_manager.get_next_working_key()
-        logger.info(f"Using allowed token: {allowed_token}")
+        if not api_key:
+            raise HTTPException(status_code=503, detail="No valid API keys available")
+        logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")
         logger.info(f"Using API key: {redact_key_for_logging(api_key)}")
         response = await embedding_service.create_embedding(
             input_text=request.input, model=request.model, api_key=api_key
@@ -200,7 +202,7 @@ async def text_to_speech(
     async with handle_route_errors(logger, operation_name):
         logger.info(f"Handling TTS request for model: {request.model}")
         logger.debug(f"Request: \n{request.model_dump_json(indent=2)}")
-        logger.info(f"Using allowed token: {allowed_token}")
+        logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")
         logger.info(f"Using API key: {redact_key_for_logging(api_key)}")
         audio_data = await tts_service.create_tts(request, api_key)
         return Response(content=audio_data, media_type="audio/wav")

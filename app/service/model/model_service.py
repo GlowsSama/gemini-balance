@@ -4,13 +4,16 @@ from typing import Any, Dict, Optional
 from app.config.config import settings
 from app.log.logger import get_model_logger
 from app.service.client.api_client import GeminiApiClient
+from app.utils.model_helpers import split_model_name
 
 logger = get_model_logger()
 
 
 class ModelService:
-    async def get_gemini_models(self, api_key: str) -> Optional[Dict[str, Any]]:
-        api_client = GeminiApiClient(base_url=settings.BASE_URL)
+    async def get_gemini_models(
+        self, api_key: str, base_url: str = settings.BASE_URL
+    ) -> Optional[Dict[str, Any]]:
+        api_client = GeminiApiClient(base_url=base_url)
         gemini_models = await api_client.get_models(api_key)
 
         if gemini_models is None:
@@ -82,11 +85,20 @@ class ModelService:
             return False
 
         model = model.strip()
-        if model.endswith("-search"):
-            model = model[:-7]
-            return model in settings.SEARCH_MODELS
-        if model.endswith("-image"):
-            model = model[:-6]
-            return model in settings.IMAGE_MODELS
-
-        return model not in settings.FILTERED_MODELS
+        resolved_model, suffixes = split_model_name(model)
+        if resolved_model in settings.FILTERED_MODELS:
+            return False
+        if "search" in suffixes and resolved_model not in settings.SEARCH_MODELS:
+            return False
+        if "image" in suffixes and resolved_model not in settings.IMAGE_MODELS:
+            return False
+        if (
+            "non-thinking" in suffixes
+            and resolved_model not in settings.THINKING_MODELS
+        ):
+            return False
+        return bool(
+            suffixes
+            or model in settings.MODEL_ALIASES
+            or resolved_model == model
+        )

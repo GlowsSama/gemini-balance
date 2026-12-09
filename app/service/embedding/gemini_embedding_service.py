@@ -7,6 +7,7 @@ from typing import Any, Dict
 from app.config.config import settings
 from app.database.services import add_error_log, add_request_log
 from app.domain.gemini_models import GeminiBatchEmbedRequest, GeminiEmbedRequest
+from app.exception.upstream import get_error_details
 from app.log.logger import get_gemini_embedding_logger
 from app.service.client.api_client import GeminiApiClient
 from app.service.key.key_manager import KeyManager
@@ -68,8 +69,7 @@ class GeminiEmbeddingService:
             return response
         except Exception as e:
             is_success = False
-            status_code = e.args[0]
-            error_log_msg = e.args[1]
+            status_code, error_log_msg = get_error_details(e)
             logger.error(f"Single embedding API call failed: {error_log_msg}")
 
             await add_error_log(
@@ -114,8 +114,7 @@ class GeminiEmbeddingService:
             return response
         except Exception as e:
             is_success = False
-            status_code = e.args[0]
-            error_log_msg = e.args[1]
+            status_code, error_log_msg = get_error_details(e)
             logger.error(f"Batch embedding API call failed: {error_log_msg}")
 
             await add_error_log(

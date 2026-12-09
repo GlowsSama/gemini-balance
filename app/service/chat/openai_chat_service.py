@@ -14,6 +14,7 @@ from app.database.services import (
     add_request_log,
 )
 from app.domain.openai_models import ChatRequest, ImageGenerationRequest
+from app.exception.upstream import UpstreamApiError, get_error_details
 from app.handler.message_converter import OpenAIMessageConverter
 from app.handler.response_handler import OpenAIResponseHandler
 from app.handler.stream_optimizer import openai_optimizer
@@ -21,6 +22,8 @@ from app.log.logger import get_openai_logger
 from app.service.client.api_client import GeminiApiClient
 from app.service.image.image_create_service import ImageCreateService
 from app.service.key.key_manager import KeyManager
+from app.utils.helpers import redact_key_for_logging
+from app.utils.model_helpers import has_model_suffix, resolve_model_name
 
 logger = get_openai_logger()
 
@@ -88,9 +91,9 @@ def _build_tools(
     if (
         settings.TOOLS_CODE_EXECUTION_ENABLED
         and not (
-            model.endswith("-search")
+            has_model_suffix(model, "search")
             or "-thinking" in model
-            or model.endswith("-image")
+            or has_model_suffix(model, "image")
             or model.endswith("-image-generation")
         )
         and not _has_media_parts(messages)
@@ -100,10 +103,10 @@ def _build_tools(
     elif _has_media_parts(messages):
         logger.debug("Code execution tool disabled due to media parts presence.")
 
-    if model.endswith("-search"):
+    if has_model_suffix(model, "search"):
         tool["googleSearch"] = {}
 
-    real_model = _get_real_model(model)
+    real_model = resolve_model_name(model)
     if real_model in settings.URL_CONTEXT_MODELS and settings.URL_CONTEXT_ENABLED:
         tool["urlContext"] = {}
 
@@ -148,18 +151,6 @@ def _build_tools(
         tool.pop("urlContext", None)
 
     return [tool] if tool else []
-
-
-def _get_real_model(model: str) -> str:
-    if model.endswith("-search"):
-        model = model[:-7]
-    if model.endswith("-image"):
-        model = model[:-6]
-    if model.endswith("-non-thinking"):
-        model = model[:-13]
-    if "-search" in model and "-non-thinking" in model:
-        model = model[:-20]
-    return model
 
 
 def _get_safety_settings(model: str) -> List[Dict[str, str]]:
@@ -225,7 +216,7 @@ def _build_payload(
         else:
             payload["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
 
-    elif _get_real_model(request.model) in settings.THINKING_BUDGET_MAP:
+    elif resolve_model_name(request.model) in settings.THINKING_BUDGET_MAP:
         if settings.SHOW_THINKING_PROCESS:
             payload["generationConfig"]["thinkingConfig"] = {
                 "thinkingBudget": settings.THINKING_BUDGET_MAP.get(request.model, 1000),
@@ -338,8 +329,7 @@ class OpenAIChatService:
 
         except Exception as e:
             is_success = False
-            status_code = e.args[0]
-            error_log_msg = e.args[1]
+            status_code, error_log_msg = get_error_details(e)
             logger.error(f"API call failed for model {model}: {error_log_msg}")
 
             # 特别记录 max_tokens 相关的错误
@@ -499,12 +489,12 @@ class OpenAIChatService:
         max_retries = settings.MAX_RETRIES
         is_success = False
         status_code = None
-        final_api_key = api_key
 
         while retries < max_retries:
             start_time = time.perf_counter()
             request_datetime = datetime.datetime.now()
-            current_attempt_key = final_api_key
+            current_attempt_key = api_key
+            stream_started = False
 
             try:
                 stream_generator = None
@@ -524,6 +514,7 @@ class OpenAIChatService:
                     )
 
                 async for chunk_data in stream_generator:
+                    stream_started = True
                     yield chunk_data
 
                 yield "data: [DONE]\n\n"
@@ -537,10 +528,13 @@ class OpenAIChatService:
             except Exception as e:
                 retries += 1
                 is_success = False
-                status_code = e.args[0]
-                error_log_msg = e.args[1]
+                status_code, error_log_msg = get_error_details(e)
                 logger.warning(
-                    f"Streaming API call failed with error: {error_log_msg}. Attempt {retries} of {max_retries} with key {current_attempt_key}"
+                    "Streaming API call failed with error: %s. Attempt %s of %s with key %s",
+                    error_log_msg,
+                    retries,
+                    max_retries,
+                    redact_key_for_logging(current_attempt_key),
                 )
 
                 await add_error_log(
@@ -555,14 +549,24 @@ class OpenAIChatService:
                     request_datetime=request_datetime,
                 )
 
+                if stream_started:
+                    logger.error(
+                        "Streaming failed after output started; refusing to replay on another key."
+                    )
+                    raise
+
+                if not isinstance(e, UpstreamApiError) or not e.retryable:
+                    raise
+
                 if self.key_manager:
                     new_api_key = await self.key_manager.handle_api_failure(
-                        current_attempt_key, retries
+                        current_attempt_key, retries, error=e
                     )
                     if new_api_key and new_api_key != current_attempt_key:
-                        final_api_key = new_api_key
+                        api_key = new_api_key
                         logger.info(
-                            f"Switched to new API key for next attempt: {final_api_key}"
+                            "Switched to new API key for next attempt: %s",
+                            redact_key_for_logging(api_key),
                         )
                     elif not new_api_key:
                         logger.error(
@@ -570,10 +574,9 @@ class OpenAIChatService:
                         )
                         raise
                 else:
-                    logger.error(
-                        "KeyManager not available, cannot switch API key. Ceasing attempts for this request."
-                    )
-                    break
+                    raise RuntimeError(
+                        "KeyManager not available for streaming retry"
+                    ) from e
 
                 if retries >= max_retries:
                     logger.error(
@@ -650,8 +653,7 @@ class OpenAIChatService:
             yield "data: [DONE]\n\n"
         except Exception as e:
             is_success = False
-            status_code = e.args[0]
-            error_log_msg = e.args[1]
+            status_code, error_log_msg = get_error_details(e)
             logger.error(error_log_msg)
             await add_error_log(
                 gemini_key=api_key,
@@ -704,8 +706,7 @@ class OpenAIChatService:
             return result
         except Exception as e:
             is_success = False
-            status_code = e.args[0]
-            error_log_msg = e.args[1]
+            status_code, error_log_msg = get_error_details(e)
             logger.error(error_log_msg)
             await add_error_log(
                 gemini_key=api_key,

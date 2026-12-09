@@ -1,33 +1,22 @@
-from typing import Any, Dict, List, Literal, Optional, Union
+from typing import Any, Dict, List, Optional, Union
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.constants import DEFAULT_TEMPERATURE, DEFAULT_TOP_K, DEFAULT_TOP_P
 
 
-class SafetySetting(BaseModel):
-    category: Optional[
-        Literal[
-            "HARM_CATEGORY_HATE_SPEECH",
-            "HARM_CATEGORY_DANGEROUS_CONTENT",
-            "HARM_CATEGORY_HARASSMENT",
-            "HARM_CATEGORY_SEXUALLY_EXPLICIT",
-            "HARM_CATEGORY_CIVIC_INTEGRITY",
-        ]
-    ] = None
-    threshold: Optional[
-        Literal[
-            "HARM_BLOCK_THRESHOLD_UNSPECIFIED",
-            "BLOCK_LOW_AND_ABOVE",
-            "BLOCK_MEDIUM_AND_ABOVE",
-            "BLOCK_ONLY_HIGH",
-            "BLOCK_NONE",
-            "OFF",
-        ]
-    ] = None
+class GeminiBaseModel(BaseModel):
+    """Forward-compatible Gemini payload model."""
+
+    model_config = ConfigDict(extra="allow", populate_by_name=True)
 
 
-class GenerationConfig(BaseModel):
+class SafetySetting(GeminiBaseModel):
+    category: Optional[str] = None
+    threshold: Optional[str] = None
+
+
+class GenerationConfig(GeminiBaseModel):
     stopSequences: Optional[List[str]] = None
     responseMimeType: Optional[str] = None
     responseSchema: Optional[Dict[str, Any]] = None
@@ -46,19 +35,21 @@ class GenerationConfig(BaseModel):
     speechConfig: Optional[Dict[str, Any]] = None
 
 
-class SystemInstruction(BaseModel):
+class SystemInstruction(GeminiBaseModel):
     role: Optional[str] = "system"
     parts: Union[List[Dict[str, Any]], Dict[str, Any]]
 
 
-class GeminiContent(BaseModel):
+class GeminiContent(GeminiBaseModel):
     role: Optional[str] = None
     parts: List[Dict[str, Any]]
 
 
-class GeminiRequest(BaseModel):
-    contents: List[GeminiContent] = []
-    tools: Optional[Union[List[Dict[str, Any]], Dict[str, Any]]] = []
+class GeminiRequest(GeminiBaseModel):
+    contents: List[GeminiContent] = Field(default_factory=list)
+    tools: Optional[Union[List[Dict[str, Any]], Dict[str, Any]]] = Field(
+        default_factory=list
+    )
     safetySettings: Optional[List[SafetySetting]] = Field(
         default=None, alias="safety_settings"
     )
@@ -69,47 +60,31 @@ class GeminiRequest(BaseModel):
         default=None, alias="system_instruction"
     )
 
-    class Config:
-        populate_by_name = True
-
-
-class ResetSelectedKeysRequest(BaseModel):
+class ResetSelectedKeysRequest(GeminiBaseModel):
     keys: List[str]
     key_type: str
 
 
-class VerifySelectedKeysRequest(BaseModel):
+class VerifySelectedKeysRequest(GeminiBaseModel):
     keys: List[str]
 
 
-class GeminiEmbedContent(BaseModel):
+class GeminiEmbedContent(GeminiBaseModel):
     """嵌入内容模型"""
 
-    parts: List[Dict[str, str]]
+    parts: List[Dict[str, Any]]
 
 
-class GeminiEmbedRequest(BaseModel):
+class GeminiEmbedRequest(GeminiBaseModel):
     """单一嵌入请求模型"""
 
     content: GeminiEmbedContent
-    taskType: Optional[
-        Literal[
-            "TASK_TYPE_UNSPECIFIED",
-            "RETRIEVAL_QUERY",
-            "RETRIEVAL_DOCUMENT",
-            "SEMANTIC_SIMILARITY",
-            "CLASSIFICATION",
-            "CLUSTERING",
-            "QUESTION_ANSWERING",
-            "FACT_VERIFICATION",
-            "CODE_RETRIEVAL_QUERY",
-        ]
-    ] = None
+    taskType: Optional[str] = None
     title: Optional[str] = None
     outputDimensionality: Optional[int] = None
 
 
-class GeminiBatchEmbedRequest(BaseModel):
+class GeminiBatchEmbedRequest(GeminiBaseModel):
     """批量嵌入请求模型"""
 
     requests: List[GeminiEmbedRequest]

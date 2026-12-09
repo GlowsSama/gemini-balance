@@ -7,13 +7,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.config.config import settings
 # from app.middleware.request_logging_middleware import RequestLoggingMiddleware
 from app.middleware.smart_routing_middleware import SmartRoutingMiddleware
-from app.core.constants import API_VERSION
 from app.core.security import verify_auth_token
 from app.log.logger import get_middleware_logger
 
 logger = get_middleware_logger()
+
+_PROTECTED_PAGE_PATHS = {"/keys", "/config", "/logs"}
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
@@ -22,21 +24,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
     """
 
     async def dispatch(self, request: Request, call_next):
-        # 允许特定路径绕过身份验证
-        if (
-            request.url.path not in ["/", "/auth"]
-            and not request.url.path.startswith("/static")
-            and not request.url.path.startswith("/gemini")
-            and not request.url.path.startswith("/v1")
-            and not request.url.path.startswith(f"/{API_VERSION}")
-            and not request.url.path.startswith("/health")
-            and not request.url.path.startswith("/hf")
-            and not request.url.path.startswith("/openai")
-            and not request.url.path.startswith("/api/version/check")
-            and not request.url.path.startswith("/vertex-express")
-            and not request.url.path.startswith("/upload")
-        ):
-
+        # API routes perform their own Bearer/header/cookie authentication.
+        # Only browser page routes should redirect unauthenticated users.
+        if request.url.path in _PROTECTED_PAGE_PATHS:
             auth_token = request.cookies.get("auth_token")
             if not auth_token or not verify_auth_token(auth_token):
                 logger.warning(f"Unauthorized access attempt to {request.url.path}")
@@ -63,11 +53,16 @@ def setup_middlewares(app: FastAPI) -> None:
     # 添加请求日志中间件（可选，默认注释掉）
     # app.add_middleware(RequestLoggingMiddleware)
 
-    # 配置CORS中间件
+    # Browser credentials are only enabled for explicitly configured origins.
+    cors_origins = [
+        origin.strip()
+        for origin in settings.CORS_ALLOW_ORIGINS
+        if origin.strip() and origin.strip() != "*"
+    ]
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
+        allow_origins=cors_origins,
+        allow_credentials=bool(cors_origins),
         allow_methods=[
             "GET",
             "POST",
@@ -76,6 +71,6 @@ def setup_middlewares(app: FastAPI) -> None:
             "OPTIONS",
         ],
         allow_headers=["*"],
-        expose_headers=["*"],
+        expose_headers=["Content-Type", "Retry-After"],
         max_age=600,
     )

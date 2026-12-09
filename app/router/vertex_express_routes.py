@@ -1,7 +1,7 @@
 from copy import deepcopy
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 
 from app.config.config import settings
 from app.core.constants import API_VERSION
@@ -29,7 +29,12 @@ async def get_key_manager():
 
 async def get_next_working_key(key_manager: KeyManager = Depends(get_key_manager)):
     """获取下一个可用的API密钥"""
-    return await key_manager.get_next_working_vertex_key()
+    api_key = await key_manager.get_next_working_vertex_key()
+    if not api_key:
+        raise HTTPException(
+            status_code=503, detail="No valid Vertex API keys available"
+        )
+    return api_key
 
 
 async def get_chat_service(key_manager: KeyManager = Depends(get_key_manager)):
@@ -48,15 +53,17 @@ async def list_models(
     logger.info("Handling Gemini models list request")
 
     try:
-        api_key = await key_manager.get_random_valid_key()
+        api_key = await key_manager.get_random_valid_vertex_key()
         if not api_key:
             raise HTTPException(
-                status_code=503, detail="No valid API keys available to fetch models."
+                status_code=503, detail="No valid Vertex API keys available"
             )
-        logger.info(f"Using allowed token: {allowed_token}")
+        logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")
         logger.info(f"Using API key: {redact_key_for_logging(api_key)}")
 
-        models_data = await model_service.get_gemini_models(api_key)
+        models_data = await model_service.get_gemini_models(
+            api_key, settings.VERTEX_EXPRESS_BASE_URL
+        )
         if not models_data or "models" not in models_data:
             raise HTTPException(
                 status_code=500, detail="Failed to fetch base models list."
@@ -105,7 +112,7 @@ async def list_models(
 
 
 @router.post("/models/{model_name}:generateContent")
-@RetryHandler(key_arg="api_key")
+@RetryHandler(key_arg="api_key", failure_handler="vertex")
 async def generate_content(
     model_name: str,
     request: GeminiRequest,
@@ -123,7 +130,7 @@ async def generate_content(
             f"Handling Gemini content generation request for model: {model_name}"
         )
         logger.debug(f"Request: \n{request.model_dump_json(indent=2)}")
-        logger.info(f"Using allowed token: {allowed_token}")
+        logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")
         logger.info(f"Using API key: {redact_key_for_logging(api_key)}")
 
         if not await model_service.check_model_support(model_name):
@@ -138,7 +145,7 @@ async def generate_content(
 
 
 @router.post("/models/{model_name}:streamGenerateContent")
-@RetryHandler(key_arg="api_key")
+@RetryHandler(key_arg="api_key", failure_handler="vertex")
 async def stream_generate_content(
     model_name: str,
     request: GeminiRequest,
@@ -156,7 +163,7 @@ async def stream_generate_content(
             f"Handling Gemini streaming content generation for model: {model_name}"
         )
         logger.debug(f"Request: \n{request.model_dump_json(indent=2)}")
-        logger.info(f"Using allowed token: {allowed_token}")
+        logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")
         logger.info(f"Using API key: {redact_key_for_logging(api_key)}")
 
         if not await model_service.check_model_support(model_name):
@@ -168,24 +175,17 @@ async def stream_generate_content(
             model=model_name, request=request, api_key=api_key
         )
         try:
-            # 尝试获取第一条数据，判断是正常 SSE（data: 前缀）还是错误 JSON
             first_chunk = await raw_stream.__anext__()
         except StopAsyncIteration:
-            # 如果流直接结束，退回标准 SSE 输出
-            return StreamingResponse(raw_stream, media_type="text/event-stream")
-        except Exception as e:
-            # 初始化流异常，直接返回 500 错误
-            return JSONResponse(
-                content={"error": {"code": e.args[0], "message": e.args[1]}},
-                status_code=e.args[0],
-            )
+            async def empty_stream():
+                return
+                yield
 
-        # 如果以 "data:" 开头，代表正常 SSE，将首块和后续块一起发送
-        if isinstance(first_chunk, str) and first_chunk.startswith("data:"):
+            return StreamingResponse(empty_stream(), media_type="text/event-stream")
 
-            async def combined():
-                yield first_chunk
-                async for chunk in raw_stream:
-                    yield chunk
+        async def combined():
+            yield first_chunk
+            async for chunk in raw_stream:
+                yield chunk
 
-            return StreamingResponse(combined(), media_type="text/event-stream")
+        return StreamingResponse(combined(), media_type="text/event-stream")

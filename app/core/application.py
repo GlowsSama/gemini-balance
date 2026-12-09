@@ -14,6 +14,7 @@ from app.middleware.middleware import setup_middlewares
 from app.router.routes import setup_routers
 from app.scheduler.scheduled_tasks import start_scheduler, stop_scheduler
 from app.service.key.key_manager import get_key_manager_instance
+from app.service.client.api_client import close_api_clients
 from app.service.update.update_service import check_for_updates
 from app.utils.helpers import get_current_version
 
@@ -49,6 +50,7 @@ async def _setup_database_and_config(app_settings):
 
 async def _shutdown_database():
     """Disconnects from the database."""
+    await close_api_clients()
     await disconnect_from_db()
 
 

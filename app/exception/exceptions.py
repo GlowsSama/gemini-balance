@@ -7,6 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.exception.upstream import UpstreamApiError
 from app.log.logger import get_exceptions_logger
 
 logger = get_exceptions_logger()
@@ -102,6 +103,28 @@ def setup_exception_handlers(app: FastAPI) -> None:
             content={"error": {"code": "http_error", "message": exc.detail}},
         )
 
+    @app.exception_handler(UpstreamApiError)
+    async def upstream_exception_handler(request: Request, exc: UpstreamApiError):
+        """Preserve the upstream status code instead of turning it into a 500."""
+        status_code = exc.status_code if 400 <= exc.status_code <= 599 else 502
+        headers = {}
+        if exc.retry_after:
+            headers["Retry-After"] = exc.retry_after
+        logger.error(
+            "Upstream API Error: %s (Status: %s)", exc.message, status_code
+        )
+        return JSONResponse(
+            status_code=status_code,
+            headers=headers,
+            content={
+                "error": {
+                    "code": "upstream_error",
+                    "message": exc.message,
+                    "status": exc.status_code,
+                }
+            },
+        )
+
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(
         request: Request, exc: RequestValidationError
@@ -131,5 +154,10 @@ def setup_exception_handlers(app: FastAPI) -> None:
         logger.exception(f"Unhandled Exception: {str(exc)}")
         return JSONResponse(
             status_code=500,
-            content=str(exc),
+            content={
+                "error": {
+                    "code": "internal_error",
+                    "message": "Internal server error",
+                }
+            },
         )

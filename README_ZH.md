@@ -1,26 +1,33 @@
-# Gemini Balance - Gemini API 代理和负载均衡器
+# Gemini Balance - 维护分支
+
+[Read this document in English](README.md)
 
 <p align="center">
-  <a href="https://trendshift.io/repositories/13692" target="_blank">
-    <img src="https://trendshift.io/api/badge/repositories/13692" alt="snailyp%2Fgemini-balance | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/>
-  </a>
-</p>
-
-<p align="center">
-  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.9%2B-blue.svg" alt="Python"></a>
-  <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/FastAPI-0.100%2B-green.svg" alt="FastAPI"></a>
+  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3.12-blue.svg" alt="Python"></a>
+  <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/FastAPI-0.162-green.svg" alt="FastAPI"></a>
   <a href="https://www.uvicorn.org/"><img src="https://img.shields.io/badge/Uvicorn-running-purple.svg" alt="Uvicorn"></a>
-  <a href="https://t.me/+soaHax5lyI0wZDVl"><img src="https://img.shields.io/badge/Telegram-Group-blue.svg?logo=telegram" alt="Telegram Group"></a>
+  <a href="https://github.com/GlowsSama/gemini-balance/releases"><img src="https://img.shields.io/github/v/release/GlowsSama/gemini-balance" alt="Latest release"></a>
 </p>
 
-> ⚠️ **重要声明**: 本项目采用 [CC BY-NC 4.0](LICENSE) 协议，**禁止任何形式的商业倒卖服务**。
-> 本人从未在任何平台售卖服务，如遇售卖，均为倒卖行为，请勿上当受骗。
+> **维护分支说明**：本仓库基于
+> [snailyp/gemini-balance](https://github.com/snailyp/gemini-balance) 继续维护，
+> 不是原作者仓库。`3.0.0` 主要更新 Gemini 兼容性、管理接口鉴权、重试策略、
+> 依赖版本和部署方式。
+>
+> **许可证**：项目继续采用 [CC BY-NC 4.0](LICENSE) 协议。禁止商业使用、
+> 商业倒卖、付费 API 托管及其他直接或间接盈利行为。分发或修改时必须保留
+> 对原作者的署名。上游已停更，本分支不代表原作者背书。
 
 ---
 
 ## 📖 项目简介
 
-**Gemini Balance** 是一个基于 Python FastAPI 构建的应用程序，旨在提供 Google Gemini API 的代理和负载均衡功能。它允许您管理多个 Gemini API Key，并通过简单的配置实现 Key 的轮询、认证、模型过滤和状态监控。此外，项目还集成了图像生成和多种图床上传功能，并支持 OpenAI API 格式的代理。
+**Gemini Balance** 是一个基于 FastAPI 的 Gemini API 代理和负载均衡服务，
+支持多 Key 轮询、OpenAI 兼容接口和带认证的管理后台。
+
+本维护分支重点修复请求格式向前兼容、Gemini 原生响应透传、安全轮换和无需
+外部数据库的默认部署。升级前请阅读 [CHANGELOG.md](CHANGELOG.md) 和
+[SECURITY.md](SECURITY.md)。
 
 <details>
 <summary>📂 查看项目结构</summary>
@@ -50,6 +57,10 @@ app/
 ## ✨ 功能亮点
 
 *   **多 Key 负载均衡**: 支持配置多个 Gemini API Key (`API_KEYS`)，自动按顺序轮询使用，提高可用性和并发能力。
+*   **管理接口鉴权**: 配置、Key 管理、定时任务、统计和错误日志接口统一要求 `AUTH_TOKEN`。
+*   **Gemini 兼容性**: 上游请求改用 `x-goog-api-key`，允许未知字段透传，并保留 Gemini 原生 JSON/SSE 响应。
+*   **安全重试**: 支持 `Retry-After`，对 `429`、`5xx` 和网络错误使用临时冷却；流式响应开始后不会切换 Key 重放。
+*   **模型别名**: 支持 `MODEL_ALIASES`，并可组合 `-search`、`-image`、`-non-thinking` 后缀，例如 `fast-search-image-non-thinking`。
 *   **可视化配置即时生效**: 通过管理后台修改配置后，无需重启服务即可生效。
     ![配置面板](files/image4.png)
 *   **双协议 API 兼容**: 同时支持 Gemini 和 OpenAI 格式的 CHAT API 请求转发。
@@ -75,7 +86,7 @@ app/
 *   **模型列表自动维护**: 自动获取并同步 Gemini 和 OpenAI 的最新模型列表，兼容 New API。
 *   **代理支持**: 支持配置 HTTP/SOCKS5 代理 (`PROXIES`)，方便在特殊网络环境下使用。
 *   **Docker 支持**: 提供 AMD 和 ARM 架构的 Docker 镜像，方便快速部署。
-    *   镜像地址: `ghcr.io/snailyp/gemini-balance:latest`
+    *   镜像地址: `ghcr.io/glowssama/gemini-balance:latest`
 
 ---
 
@@ -83,44 +94,46 @@ app/
 
 ### 方式一：使用 Docker Compose (推荐)
 
-这是最推荐的部署方式，可以一键启动应用和数据库。
+这是最推荐的部署方式，默认使用 SQLite，不需要额外启动数据库。
 
 1.  **下载 `docker-compose.yml`**:
     从项目仓库获取 `docker-compose.yml` 文件。
 2.  **准备 `.env` 文件**:
-    从 `.env.example` 复制一份并重命名为 `.env`，然后根据需求修改配置。特别注意，`DATABASE_TYPE` 应设置为 `mysql`，并填写 `MYSQL_*` 相关配置。
+    从 `.env.example` 复制一份并重命名为 `.env`。至少设置 `API_KEYS`、
+    `ALLOWED_TOKENS` 和强随机 `AUTH_TOKEN`。默认
+    `DATABASE_TYPE=sqlite`，无需配置 MySQL。
 3.  **启动服务**:
     在 `docker-compose.yml` 和 `.env` 文件所在的目录下，运行以下命令：
     ```bash
     docker-compose up -d
     ```
-    该命令会以后台模式启动 `gemini-balance` 应用和 `mysql` 数据库。
+    该命令会以后台模式启动 `gemini-balance`，SQLite 数据保存在命名卷中。
 
 ### 方式二：使用 Docker 命令
 
 1.  **拉取镜像**:
     ```bash
-    docker pull ghcr.io/snailyp/gemini-balance:latest
+    docker pull ghcr.io/glowssama/gemini-balance:latest
     ```
 2.  **准备 `.env` 文件**:
     从 `.env.example` 复制一份并重命名为 `.env`，然后根据需求修改配置。
 3.  **运行容器**:
     ```bash
     docker run -d -p 8000:8000 --name gemini-balance \
-    -v ./data:/app/data \
+    -v gemini-balance-data:/app/data \
     --env-file .env \
-    ghcr.io/snailyp/gemini-balance:latest
+    ghcr.io/glowssama/gemini-balance:latest
     ```
     *   `-d`: 后台运行。
     *   `-p 8000:8000`: 将容器的 8000 端口映射到主机。
-    *   `-v ./data:/app/data`: 挂载数据卷以持久化 SQLite 数据和日志。
+    *   `-v gemini-balance-data:/app/data`: 使用命名卷持久化 SQLite 数据。
     *   `--env-file .env`: 加载环境变量配置文件。
 
 ### 方式三：本地运行 (适用于开发)
 
 1.  **克隆仓库并安装依赖**:
     ```bash
-    git clone https://github.com/snailyp/gemini-balance.git
+    git clone https://github.com/GlowsSama/gemini-balance.git
     cd gemini-balance
     pip install -r requirements.txt
     ```
@@ -172,7 +185,7 @@ app/
 | 配置项 | 说明 | 默认值 |
 | :--- | :--- | :--- |
 | **数据库配置** | | |
-| `DATABASE_TYPE` | 数据库类型: `mysql` 或 `sqlite` | `mysql` |
+| `DATABASE_TYPE` | 数据库类型: `mysql` 或 `sqlite` | `sqlite` |
 | `SQLITE_DATABASE` | 当使用 `sqlite` 时必填，SQLite 数据库文件路径 | `default_db` |
 | `MYSQL_HOST` | 当使用 `mysql` 时必填，MySQL 数据库主机地址 | `localhost` |
 | `MYSQL_SOCKET` | 可选，MySQL 数据库 socket 地址 | `/var/run/mysqld/mysqld.sock` |
@@ -184,6 +197,9 @@ app/
 | `API_KEYS` | **必填**, Gemini API 密钥列表，用于负载均衡 | `[]` |
 | `ALLOWED_TOKENS` | **必填**, 允许访问的 Token 列表 | `[]` |
 | `AUTH_TOKEN` | 超级管理员 Token，不填则使用 `ALLOWED_TOKENS` 的第一个 | `sk-123456` |
+| `ADMIN_SESSION_EXPIRE` | 管理后台 Cookie 有效期（秒），范围 5 分钟到 24 小时 | `3600` |
+| `ADMIN_COOKIE_SECURE` | 强制管理 Cookie 使用 `Secure`；默认根据请求协议判断 | 自动 |
+| `CORS_ALLOW_ORIGINS` | 允许跨域访问 API 的精确来源列表 | `[]` |
 | `TEST_MODEL` | 用于测试密钥可用性的模型 | `gemini-2.5-flash-lite` |
 | `IMAGE_MODELS` | 支持绘图功能的模型列表 | `["gemini-2.0-flash-exp", "gemini-2.5-flash-image-preview"]` |
 | `SEARCH_MODELS` | 支持搜索功能的模型列表 | `["gemini-2.5-flash","gemini-2.5-pro"]` |
@@ -193,12 +209,15 @@ app/
 | `SHOW_THINKING_PROCESS` | 是否显示模型思考过程 | `true` |
 | `THINKING_MODELS` | 支持思考功能的模型列表 | `[]` |
 | `THINKING_BUDGET_MAP` | 思考功能预算映射 (模型名:预算值) | `{}` |
+| `MODEL_ALIASES` | 模型别名映射，例如 `{"fast":"gemini-2.5-flash"}` | `{}` |
 | `URL_NORMALIZATION_ENABLED` | 是否启用智能路由映射功能 | `false` |
 | `URL_CONTEXT_ENABLED` | 是否启用URL上下文理解功能 | `false` |
 | `URL_CONTEXT_MODELS` | 支持URL上下文理解功能的模型列表 | `[]` |
 | `BASE_URL` | Gemini API 基础 URL | `https://generativelanguage.googleapis.com/v1beta` |
 | `MAX_FAILURES` | 单个 Key 允许的最大失败次数 | `3` |
 | `MAX_RETRIES` | API 请求失败时的最大重试次数 | `3` |
+| `KEY_COOLDOWN_SECONDS` | 触发限流后的 Key 冷却时间（秒） | `60` |
+| `KEY_SERVER_ERROR_COOLDOWN_SECONDS` | 网络错误或上游 `5xx` 后的短冷却时间（秒） | `5` |
 | `CHECK_INTERVAL_HOURS` | 禁用 Key 恢复检查间隔 (小时) | `1` |
 | `TIMEZONE` | 应用程序使用的时区 | `Asia/Shanghai` |
 | `TIME_OUT` | 请求超时时间 (秒) | `300` |
@@ -250,11 +269,11 @@ app/
 
 欢迎通过提交 Pull Request 或 Issue 来为项目做出贡献。
 
-[![Contributors](https://contrib.rocks/image?repo=snailyp/gemini-balance)](https://github.com/snailyp/gemini-balance/graphs/contributors)
+[![Contributors](https://contrib.rocks/image?repo=GlowsSama/gemini-balance)](https://github.com/GlowsSama/gemini-balance/graphs/contributors)
 
 ## ⭐ Star History
 
-[![Star History Chart](https://api.star-history.com/svg?repos=snailyp/gemini-balance&type=Date)](https://star-history.com/#snailyp/gemini-balance&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=GlowsSama/gemini-balance&type=Date)](https://star-history.com/#GlowsSama/gemini-balance&Date)
 
 ## 🎉 特别鸣谢
 
@@ -268,7 +287,8 @@ app/
 
 ## 🎁 项目支持
 
-如果你觉得这个项目对你有帮助，可以考虑通过 [爱发电](https://afdian.com/a/snaily) 支持我。
+该赞助链接属于原作者。本维护分支不收取赞助，也不会代表原作者接受商业授权：
+[爱发电](https://afdian.com/a/snaily)。
 
 ## 许可证
 
