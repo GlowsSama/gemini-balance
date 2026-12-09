@@ -62,7 +62,9 @@ async def list_models(
         logger.info(f"Using API key: {redact_key_for_logging(api_key)}")
 
         models_data = await model_service.get_gemini_models(
-            api_key, settings.VERTEX_EXPRESS_BASE_URL
+            api_key,
+            settings.VERTEX_EXPRESS_BASE_URL,
+            apply_free_tier_filter=False,
         )
         if not models_data or "models" not in models_data:
             raise HTTPException(
@@ -133,7 +135,9 @@ async def generate_content(
         logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")
         logger.info(f"Using API key: {redact_key_for_logging(api_key)}")
 
-        if not await model_service.check_model_support(model_name):
+        if not await model_service.check_model_support(
+            model_name, apply_free_tier_filter=False
+        ):
             raise HTTPException(
                 status_code=400, detail=f"Model {model_name} is not supported"
             )
@@ -166,7 +170,9 @@ async def stream_generate_content(
         logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")
         logger.info(f"Using API key: {redact_key_for_logging(api_key)}")
 
-        if not await model_service.check_model_support(model_name):
+        if not await model_service.check_model_support(
+            model_name, apply_free_tier_filter=False
+        ):
             raise HTTPException(
                 status_code=400, detail=f"Model {model_name} is not supported"
             )

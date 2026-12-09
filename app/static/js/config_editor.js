@@ -739,6 +739,19 @@ async function initConfig() {
     ) {
       config.FILTERED_MODELS = ["gemini-1.0-pro-latest"];
     }
+    if (!config.FREE_TIER_MODELS || !Array.isArray(config.FREE_TIER_MODELS)) {
+      config.FREE_TIER_MODELS = [
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-flash-latest",
+        "gemini-flash-lite-latest",
+        "gemini-embedding-001",
+        "gemini-embedding-2",
+      ];
+    }
+    if (typeof config.FREE_TIER_MODEL_FILTER_ENABLED === "undefined") {
+      config.FREE_TIER_MODEL_FILTER_ENABLED = false;
+    }
     // --- 新增：处理 VERTEX_API_KEYS 默认值 ---
     if (!config.VERTEX_API_KEYS || !Array.isArray(config.VERTEX_API_KEYS)) {
       config.VERTEX_API_KEYS = [];
@@ -839,6 +852,15 @@ async function initConfig() {
       IMAGE_MODELS: ["gemini-1.5-pro-latest"],
       SEARCH_MODELS: ["gemini-1.5-flash-latest"],
       FILTERED_MODELS: ["gemini-1.0-pro-latest"],
+      FREE_TIER_MODELS: [
+        "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
+        "gemini-flash-latest",
+        "gemini-flash-lite-latest",
+        "gemini-embedding-001",
+        "gemini-embedding-2",
+      ],
+      FREE_TIER_MODEL_FILTER_ENABLED: false,
       UPLOAD_PROVIDER: "smms",
       PROXIES: [],
       VERTEX_API_KEYS: [], // 确保默认值存在

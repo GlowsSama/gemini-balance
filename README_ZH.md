@@ -11,7 +11,7 @@
 
 > **维护分支说明**：本仓库基于
 > [snailyp/gemini-balance](https://github.com/snailyp/gemini-balance) 继续维护，
-> 不是原作者仓库。`3.0.1` 主要更新 Gemini 兼容性、管理接口鉴权、重试策略、
+> 不是原作者仓库。`3.0.2` 主要更新 Gemini 兼容性、管理接口鉴权、重试策略、
 > 依赖版本和部署方式。
 >
 > **许可证**：项目继续采用 [CC BY-NC 4.0](LICENSE) 协议。禁止商业使用、
@@ -59,6 +59,8 @@ app/
 *   **多 Key 负载均衡**: 支持配置多个 Gemini API Key (`API_KEYS`)，自动按顺序轮询使用，提高可用性和并发能力。
 *   **管理接口鉴权**: 配置、Key 管理、定时任务、统计和错误日志接口统一要求 `AUTH_TOKEN`。
 *   **Gemini 兼容性**: 上游请求改用 `x-goog-api-key`，允许未知字段透传，并保留 Gemini 原生 JSON/SSE 响应。
+*   **Responses API**: 提供 `/v1/responses` 和 `/openai/v1/responses` 兼容接口，支持文本、函数调用、结构化 JSON 和 SSE 流式事件。
+*   **免费层模型过滤**: 可选用白名单限制模型列表和请求校验。Gemini 的 `models.list` 不返回账户层级或 `0/0` 配额，因此项目采用显式白名单，不猜测配额。
 *   **安全重试**: 支持 `Retry-After`，对 `429`、`5xx` 和网络错误使用临时冷却；流式响应开始后不会切换 Key 重放。
 *   **模型别名**: 支持 `MODEL_ALIASES`，并可组合 `-search`、`-image`、`-non-thinking` 后缀，例如 `fast-search-image-non-thinking`。
 *   **可视化配置即时生效**: 通过管理后台修改配置后，无需重启服务即可生效。
@@ -87,6 +89,7 @@ app/
 *   **代理支持**: 支持配置 HTTP/SOCKS5 代理 (`PROXIES`)，方便在特殊网络环境下使用。
 *   **Docker 支持**: 提供 AMD 和 ARM 架构的 Docker 镜像，方便快速部署。
     *   镜像地址: `ghcr.io/glowssama/gemini-balance:latest`
+    *   滚动开发镜像: `ghcr.io/glowssama/gemini-balance:dev`
 
 ---
 
@@ -114,6 +117,10 @@ app/
 1.  **拉取镜像**:
     ```bash
     docker pull ghcr.io/glowssama/gemini-balance:latest
+    ```
+    如果需要不修改标签直接拉取最新开发镜像，请使用 `:dev`：
+    ```bash
+    docker pull ghcr.io/glowssama/gemini-balance:dev
     ```
 2.  **准备 `.env` 文件**:
     从 `.env.example` 复制一份并重命名为 `.env`，然后根据需求修改配置。
@@ -176,6 +183,12 @@ app/
 *   `POST /openai/v1/chat/completions`: 聊天补全 (推荐，速度更快，防截断)。
 *   `POST /openai/v1/embeddings`: 创建文本嵌入。
 *   `POST /openai/v1/images/generations`: 生成图像。
+*   `POST /responses`: 部分 Codex 兼容客户端使用的 Responses API 短路径。
+*   `POST /v1/responses`: OpenAI Responses API 兼容适配。
+*   `POST /openai/v1/responses`: 带前缀路由的 Responses API 适配。
+
+Responses API 当前是无状态实现。`previous_response_id` 会返回 HTTP 400；
+请在 `input` 中发送完整对话历史。
 
 ---
 
@@ -204,6 +217,8 @@ app/
 | `IMAGE_MODELS` | 支持绘图功能的模型列表 | `["gemini-2.0-flash-exp", "gemini-2.5-flash-image-preview"]` |
 | `SEARCH_MODELS` | 支持搜索功能的模型列表 | `["gemini-2.5-flash","gemini-2.5-pro"]` |
 | `FILTERED_MODELS` | 被禁用的模型列表 | `[]` |
+| `FREE_TIER_MODEL_FILTER_ENABLED` | 启用后仅允许白名单模型出现在列表和请求校验中 | `false` |
+| `FREE_TIER_MODELS` | 免费层过滤白名单；默认不包含 `gemini-2.5-pro` | `["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-embedding-001", "gemini-embedding-2"]` |
 | `TOOLS_CODE_EXECUTION_ENABLED` | 是否启用代码执行工具 | `false` |
 | `SHOW_SEARCH_LINK` | 是否在响应中显示搜索结果链接 | `true` |
 | `SHOW_THINKING_PROCESS` | 是否显示模型思考过程 | `true` |

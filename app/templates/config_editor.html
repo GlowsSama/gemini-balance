@@ -1415,6 +1415,62 @@ endblock %} {% block head_extra_styles %}
           </div>
         </div>
 
+        <!-- 免费层模型过滤 -->
+        <div class="mb-6">
+          <div class="flex items-center justify-between">
+            <label
+              for="FREE_TIER_MODEL_FILTER_ENABLED"
+              class="font-semibold text-gray-700"
+              >启用免费层模型过滤
+              <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="Gemini 模型列表接口不返回账户层级或 0/0 配额，因此启用后仅保留下方白名单中的模型，并拒绝直接请求白名单外模型"></i>
+            </label>
+            <div
+              class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in"
+            >
+              <input
+                type="checkbox"
+                name="FREE_TIER_MODEL_FILTER_ENABLED"
+                id="FREE_TIER_MODEL_FILTER_ENABLED"
+                class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer"
+              />
+              <label
+                for="FREE_TIER_MODEL_FILTER_ENABLED"
+                class="toggle-label block overflow-hidden h-6 rounded-full bg-gray-300 cursor-pointer"
+              ></label>
+            </div>
+          </div>
+        </div>
+
+        <!-- 免费层模型白名单 -->
+        <div class="mb-6">
+          <label
+            for="FREE_TIER_MODELS"
+            class="block font-semibold mb-2 text-gray-700"
+            >免费层模型白名单
+            <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="启用免费层过滤后，仅这些基础模型及其衍生模型可用"></i>
+          </label>
+          <div class="array-container" id="FREE_TIER_MODELS_container">
+            <!-- 数组项将在这里动态添加 -->
+          </div>
+          <div class="flex justify-end gap-2 mt-2">
+            <button
+              type="button"
+              title="从列表选择模型添加到下方"
+              class="model-helper-trigger-btn p-2 rounded-md text-violet-300 hover:bg-violet-700 transition-colors"
+              data-target-array-key="FREE_TIER_MODELS"
+            >
+              <i class="fas fa-list-ul"></i>
+            </button>
+            <button
+              type="button"
+              class="bg-violet-600 hover:bg-violet-700 text-white px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center gap-2"
+              onclick="addArrayItem('FREE_TIER_MODELS')"
+            >
+              <i class="fas fa-plus"></i> 添加模型
+            </button>
+          </div>
+        </div>
+
         <!-- 启用代码执行工具 -->
         <div class="mb-6">
           <div class="flex items-center justify-between">

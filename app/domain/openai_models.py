@@ -18,8 +18,26 @@ class ChatRequest(BaseModel):
     stop: Optional[Union[List[str],str]] = None
     reasoning_effort: Optional[str] = None
     tools: Optional[Union[List[Dict[str, Any]], Dict[str, Any]]] = []
-    tool_choice: Optional[str] = None
+    tool_choice: Optional[Any] = None
     response_format: Optional[dict] = None
+
+
+class ResponsesRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    model: str = DEFAULT_MODEL
+    input: Union[str, List[Any]]
+    instructions: Optional[str] = None
+    stream: Optional[bool] = False
+    temperature: Optional[float] = DEFAULT_TEMPERATURE
+    top_p: Optional[float] = DEFAULT_TOP_P
+    max_output_tokens: Optional[int] = None
+    tools: Optional[Union[List[Dict[str, Any]], Dict[str, Any]]] = []
+    tool_choice: Optional[Any] = None
+    parallel_tool_calls: Optional[bool] = True
+    text: Optional[Dict[str, Any]] = None
+    metadata: Optional[Dict[str, Any]] = None
+    previous_response_id: Optional[str] = None
 
 
 class EmbeddingRequest(BaseModel):

@@ -95,6 +95,7 @@ def _handle_openai_normal_response(
     finish_reason: str,
     usage_metadata: Optional[Dict[str, Any]],
 ) -> Dict[str, Any]:
+    usage_metadata = usage_metadata or {}
     choices = []
     candidates = response.get("candidates", [])
 
@@ -102,6 +103,7 @@ def _handle_openai_normal_response(
         text, reasoning_content, tool_calls, _ = _extract_result(
             {"candidates": [candidate]}, model, stream=False, gemini_format=False
         )
+        choice_finish_reason = "tool_calls" if tool_calls else (finish_reason or "stop")
         choice = {
             "index": i,
             "message": {
@@ -110,7 +112,7 @@ def _handle_openai_normal_response(
                 "reasoning_content": reasoning_content,
                 "tool_calls": tool_calls,
             },
-            "finish_reason": finish_reason,
+            "finish_reason": choice_finish_reason,
         }
         choices.append(choice)
 
@@ -214,25 +216,31 @@ def _extract_result(
                 logger.warning("No parts found in stream response")
                 return "", None, [], None
 
-            if "text" in parts[0]:
-                text = parts[0].get("text")
-                if "thought" in parts[0]:
-                    if not gemini_format and settings.SHOW_THINKING_PROCESS:
-                        reasoning_content = text
-                        text = ""
-                    thought = parts[0].get("thought")
-            elif "executableCode" in parts[0]:
-                text = _format_code_block(parts[0]["executableCode"])
-            elif "codeExecution" in parts[0]:
-                text = _format_code_block(parts[0]["codeExecution"])
-            elif "executableCodeResult" in parts[0]:
-                text = _format_execution_result(parts[0]["executableCodeResult"])
-            elif "codeExecutionResult" in parts[0]:
-                text = _format_execution_result(parts[0]["codeExecutionResult"])
-            elif "inlineData" in parts[0]:
-                text = _extract_image_data(parts[0])
-            else:
-                text = ""
+            for part in parts:
+                if not isinstance(part, dict):
+                    continue
+                if "text" in part:
+                    part_text = part.get("text") or ""
+                    if (
+                        "thought" in part
+                        and not gemini_format
+                        and settings.SHOW_THINKING_PROCESS
+                    ):
+                        reasoning_content += part_text
+                    else:
+                        text += part_text
+                    if "thought" in part and thought is None:
+                        thought = part.get("thought")
+                elif "executableCode" in part:
+                    text += _format_code_block(part["executableCode"])
+                elif "codeExecution" in part:
+                    text += _format_code_block(part["codeExecution"])
+                elif "executableCodeResult" in part:
+                    text += _format_execution_result(part["executableCodeResult"])
+                elif "codeExecutionResult" in part:
+                    text += _format_execution_result(part["codeExecutionResult"])
+                elif "inlineData" in part:
+                    text += _extract_image_data(part)
             text = _add_search_link_text(model, candidate, text)
             tool_calls = _extract_tool_calls(parts, gemini_format)
     else:

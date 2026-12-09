@@ -10,8 +10,10 @@ from fastapi.testclient import TestClient
 from app.config.config import _parse_db_value, settings
 from app.core.application import create_app
 from app.domain.gemini_models import GeminiContent, GeminiRequest, VerifySelectedKeysRequest
-from app.domain.openai_models import ChatRequest
+from app.domain.openai_models import ChatRequest, ResponsesRequest
 from app.exception.upstream import UpstreamApiError, get_error_details
+from app.handler.message_converter import OpenAIMessageConverter
+from app.handler.response_handler import OpenAIResponseHandler
 from app.handler.retry_handler import RetryHandler
 from app.router import config_routes
 from app.router.gemini_routes import verify_selected_keys
@@ -20,7 +22,16 @@ from app.service.chat.gemini_chat_service import (
     _build_payload,
     _build_tools as build_gemini_tools,
 )
-from app.service.chat.openai_chat_service import _build_tools as build_openai_tools
+from app.service.chat.openai_chat_service import (
+    _build_payload as build_openai_payload,
+    _build_tool_config,
+    _build_tools as build_openai_tools,
+)
+from app.service.chat.responses_adapter import (
+    chat_completion_to_response,
+    responses_to_chat_request,
+    stream_chat_to_response_events,
+)
 from app.service.chat.vertex_express_chat_service import (
     _build_tools as build_vertex_tools,
 )
@@ -409,6 +420,392 @@ class TestRequestCompatibility(unittest.TestCase):
             payload["generationConfig"]["futureGenerationField"],
             {"enabled": True},
         )
+
+    def test_tool_choice_maps_to_gemini_function_calling_config(self):
+        request = ChatRequest(
+            model="gemini-2.5-flash-lite",
+            messages=[{"role": "user", "content": "Call ping"}],
+            tools=[
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "ping",
+                        "parameters": {
+                            "type": "object",
+                            "properties": {"value": {"type": "string"}},
+                        },
+                    },
+                }
+            ],
+            tool_choice={"type": "function", "function": {"name": "ping"}},
+        )
+
+        tools = build_openai_tools(request, request.messages)
+        self.assertEqual(
+            _build_tool_config(request, tools),
+            {
+                "functionCallingConfig": {
+                    "mode": "ANY",
+                    "allowedFunctionNames": ["ping"],
+                }
+            },
+        )
+        payload = build_openai_payload(request, request.messages)
+        self.assertEqual(payload["toolConfig"], _build_tool_config(request, tools))
+
+    def test_json_response_format_maps_to_gemini_generation_config(self):
+        request = ChatRequest(
+            model="gemini-2.5-flash-lite",
+            messages=[{"role": "user", "content": "Return JSON"}],
+            response_format={
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "answer",
+                    "strict": True,
+                    "schema": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "properties": {"answer": {"type": "string"}},
+                    },
+                },
+            },
+        )
+
+        payload = build_openai_payload(request, request.messages)
+        generation_config = payload["generationConfig"]
+        self.assertEqual(generation_config["responseMimeType"], "application/json")
+        self.assertNotIn(
+            "additionalProperties", generation_config["responseSchema"]
+        )
+
+    def test_openai_tool_response_sets_tool_calls_finish_reason(self):
+        response = {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {
+                                "functionCall": {
+                                    "name": "ping",
+                                    "args": {"value": "hello"},
+                                }
+                            }
+                        ]
+                    }
+                }
+            ]
+        }
+
+        result = OpenAIResponseHandler(config=None).handle_response(
+            response,
+            "gemini-2.5-flash-lite",
+            stream=False,
+            finish_reason="stop",
+        )
+        choice = result["choices"][0]
+        self.assertEqual(choice["finish_reason"], "tool_calls")
+        self.assertEqual(choice["message"]["tool_calls"][0]["function"]["name"], "ping")
+
+    def test_streaming_response_handles_multiple_parts(self):
+        response = {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {"text": "hello "},
+                            {"text": "world"},
+                            {
+                                "functionCall": {
+                                    "name": "ping",
+                                    "args": {"value": "ok"},
+                                }
+                            },
+                        ]
+                    }
+                }
+            ]
+        }
+
+        result = OpenAIResponseHandler(config=None).handle_response(
+            response,
+            "gemini-2.5-flash-lite",
+            stream=True,
+            finish_reason=None,
+        )
+        delta = result["choices"][0]["delta"]
+        self.assertEqual(delta["content"], "hello world")
+        self.assertEqual(delta["tool_calls"][0]["function"]["name"], "ping")
+
+
+class TestModelFiltering(unittest.TestCase):
+    def test_free_tier_filter_can_be_disabled(self):
+        payload = {
+            "models": [
+                {"name": "models/gemini-2.5-flash-lite"},
+                {"name": "models/gemini-2.5-pro-preview"},
+            ]
+        }
+        with (
+            patch.object(settings, "FILTERED_MODELS", []),
+            patch.object(settings, "FREE_TIER_MODEL_FILTER_ENABLED", False),
+            patch.object(settings, "CREATE_IMAGE_MODEL", ""),
+        ):
+            result = asyncio.run(
+                ModelService().convert_to_openai_models_format(payload)
+            )
+
+        self.assertEqual(
+            [model["id"] for model in result["data"]],
+            ["gemini-2.5-flash-lite", "gemini-2.5-pro-preview"],
+        )
+
+    def test_free_tier_filter_only_keeps_configured_models(self):
+        payload = {
+            "models": [
+                {"name": "models/gemini-2.5-flash-lite"},
+                {"name": "models/gemini-2.5-pro-preview"},
+            ]
+        }
+        with (
+            patch.object(settings, "FILTERED_MODELS", []),
+            patch.object(settings, "FREE_TIER_MODEL_FILTER_ENABLED", True),
+            patch.object(settings, "FREE_TIER_MODELS", ["gemini-2.5-flash-lite"]),
+            patch.object(settings, "CREATE_IMAGE_MODEL", ""),
+        ):
+            result = asyncio.run(
+                ModelService().convert_to_openai_models_format(payload)
+            )
+
+        self.assertEqual(
+            [model["id"] for model in result["data"]],
+            ["gemini-2.5-flash-lite"],
+        )
+
+    def test_filtered_model_request_is_rejected_but_alias_suffixes_work(self):
+        service = ModelService()
+        with (
+            patch.object(settings, "FILTERED_MODELS", []),
+            patch.object(settings, "FREE_TIER_MODEL_FILTER_ENABLED", True),
+            patch.object(settings, "FREE_TIER_MODELS", ["gemini-2.5-flash"]),
+            patch.object(settings, "MODEL_ALIASES", {"fast": "gemini-2.5-flash"}),
+            patch.object(settings, "SEARCH_MODELS", ["gemini-2.5-flash"]),
+            patch.object(settings, "IMAGE_MODELS", ["gemini-2.5-flash"]),
+            patch.object(settings, "THINKING_MODELS", ["gemini-2.5-flash"]),
+        ):
+            self.assertFalse(
+                asyncio.run(service.check_model_support("gemini-2.5-pro"))
+            )
+            self.assertTrue(
+                asyncio.run(
+                    service.check_model_support("fast-search-image-non-thinking")
+                )
+            )
+            self.assertTrue(
+                asyncio.run(
+                    service.check_model_support(
+                        "gemini-2.5-pro", apply_free_tier_filter=False
+                    )
+                )
+            )
+
+    def test_openai_model_list_uses_same_filter(self):
+        payload = {
+            "object": "list",
+            "data": [
+                {"id": "gemini-2.5-flash-lite"},
+                {"id": "gemini-2.5-pro-preview"},
+            ],
+        }
+        with (
+            patch.object(settings, "FILTERED_MODELS", []),
+            patch.object(settings, "FREE_TIER_MODEL_FILTER_ENABLED", True),
+            patch.object(settings, "FREE_TIER_MODELS", ["gemini-2.5-flash-lite"]),
+        ):
+            result = ModelService().filter_openai_models(payload)
+
+        self.assertEqual(
+            [model["id"] for model in result["data"]],
+            ["gemini-2.5-flash-lite"],
+        )
+
+
+class TestResponsesCompatibility(unittest.TestCase):
+    def test_responses_request_converts_to_chat_request(self):
+        request = ResponsesRequest(
+            model="gemini-2.5-flash-lite",
+            instructions="Be concise",
+            input=[
+                {
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": "Call ping"}],
+                }
+            ],
+            tools=[
+                {
+                    "type": "function",
+                    "name": "ping",
+                    "description": "Ping",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"value": {"type": "string"}},
+                    },
+                }
+            ],
+            tool_choice={"type": "function", "name": "ping"},
+            text={
+                "format": {
+                    "type": "json_schema",
+                    "name": "answer",
+                    "schema": {
+                        "type": "object",
+                        "properties": {"answer": {"type": "string"}},
+                    },
+                }
+            },
+        )
+
+        chat_request = responses_to_chat_request(request)
+        self.assertEqual(chat_request.messages[0]["role"], "system")
+        self.assertEqual(chat_request.messages[1]["content"][0]["text"], "Call ping")
+        self.assertEqual(chat_request.tools[0]["function"]["name"], "ping")
+        self.assertEqual(chat_request.response_format["type"], "json_schema")
+
+    def test_responses_function_output_becomes_gemini_function_response(self):
+        request = ResponsesRequest(
+            model="gemini-2.5-flash-lite",
+            input=[
+                {
+                    "type": "function_call",
+                    "call_id": "call_1",
+                    "name": "ping",
+                    "arguments": '{"value":"hello"}',
+                },
+                {
+                    "type": "function_call_output",
+                    "call_id": "call_1",
+                    "output": '{"ok": true}',
+                },
+            ],
+        )
+
+        chat_request = responses_to_chat_request(request)
+        self.assertEqual(chat_request.messages[1]["role"], "tool")
+        self.assertEqual(chat_request.messages[1]["name"], "ping")
+
+        converted, _ = OpenAIMessageConverter().convert(
+            chat_request.messages, chat_request.model
+        )
+        function_response = converted[-1]["parts"][0]["functionResponse"]
+        self.assertEqual(function_response["name"], "ping")
+        self.assertEqual(function_response["response"], {"ok": True})
+
+    def test_responses_routes_are_registered(self):
+        paths = set(create_app().openapi()["paths"])
+        self.assertIn("/responses", paths)
+        self.assertIn("/v1/responses", paths)
+        self.assertIn("/openai/v1/responses", paths)
+
+    def test_responses_non_stream_converts_text_and_function_call(self):
+        request = ResponsesRequest(
+            model="gemini-2.5-flash-lite",
+            input="hello",
+        )
+        chat_completion = {
+            "choices": [
+                {
+                    "message": {
+                        "role": "assistant",
+                        "content": "hello",
+                        "tool_calls": [
+                            {
+                                "id": "call_1",
+                                "type": "function",
+                                "function": {
+                                    "name": "ping",
+                                    "arguments": '{"value":"ok"}',
+                                },
+                            }
+                        ],
+                    }
+                }
+            ],
+            "usage": {
+                "prompt_tokens": 2,
+                "completion_tokens": 3,
+                "total_tokens": 5,
+            },
+        }
+
+        result = chat_completion_to_response(chat_completion, request)
+        self.assertEqual(result["object"], "response")
+        self.assertEqual(result["output_text"], "hello")
+        self.assertEqual(result["output"][1]["type"], "function_call")
+        self.assertEqual(result["output"][1]["call_id"], "call_1")
+        self.assertEqual(result["usage"]["input_tokens"], 2)
+
+    def test_responses_stream_emits_openai_events(self):
+        request = ResponsesRequest(
+            model="gemini-2.5-flash-lite",
+            input="hello",
+            stream=True,
+        )
+
+        async def chunks():
+            yield (
+                'data: {"choices":[{"index":0,"delta":{"content":"hello"},'
+                '"finish_reason":null}],"usage":{"prompt_tokens":1,'
+                '"completion_tokens":1,"total_tokens":2}}'
+            )
+            yield "data: [DONE]"
+
+        async def collect():
+            return [
+                event
+                async for event in stream_chat_to_response_events(
+                    chunks(), request
+                )
+            ]
+
+        events = asyncio.run(collect())
+        joined = "".join(events)
+        self.assertIn("event: response.created", joined)
+        self.assertIn("event: response.output_text.delta", joined)
+        self.assertIn("event: response.completed", joined)
+        self.assertIn('"output_text": "hello"', joined)
+
+    def test_responses_stream_emits_function_call_events(self):
+        request = ResponsesRequest(
+            model="gemini-2.5-flash-lite",
+            input="Call ping",
+            stream=True,
+        )
+
+        async def chunks():
+            yield (
+                'data: {"choices":[{"index":0,"delta":{"tool_calls":['
+                '{"index":0,"id":"call_1","function":'
+                '{"name":"ping","arguments":"{\\"value\\":"}}]}}]}'
+            )
+            yield (
+                'data: {"choices":[{"index":0,"delta":{"tool_calls":['
+                '{"index":0,"function":{"arguments":"\\"ok\\"}"}}]}}]}'
+            )
+            yield "data: [DONE]"
+
+        async def collect():
+            return [
+                event
+                async for event in stream_chat_to_response_events(
+                    chunks(), request
+                )
+            ]
+
+        events = asyncio.run(collect())
+        joined = "".join(events)
+        self.assertIn("event: response.function_call_arguments.delta", joined)
+        self.assertIn("event: response.function_call_arguments.done", joined)
+        self.assertIn('"name": "ping"', joined)
+        self.assertIn('"call_id": "call_1"', joined)
 
 
 class TestStreamingRetrySafety(unittest.IsolatedAsyncioTestCase):

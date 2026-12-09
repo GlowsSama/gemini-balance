@@ -17,6 +17,7 @@ from app.router import (
     key_routes,
     openai_compatiable_routes,
     openai_routes,
+    responses_routes,
     scheduler_routes,
     stats_routes,
     version_routes,
@@ -50,6 +51,7 @@ def setup_routers(app: FastAPI) -> None:
     app.include_router(stats_routes.router)
     app.include_router(version_routes.router)
     app.include_router(openai_compatiable_routes.router)
+    app.include_router(responses_routes.router)
     app.include_router(vertex_express_routes.router)
     app.include_router(files_routes.router)
     app.include_router(key_routes.router)

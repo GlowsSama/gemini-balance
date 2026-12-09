@@ -162,6 +162,10 @@ async def embedding(
             raise HTTPException(status_code=503, detail="No valid API keys available")
         logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")
         logger.info(f"Using API key: {redact_key_for_logging(api_key)}")
+        if not await model_service.check_model_support(request.model):
+            raise HTTPException(
+                status_code=400, detail=f"Model {request.model} is not supported"
+            )
         response = await embedding_service.create_embedding(
             input_text=request.input, model=request.model, api_key=api_key
         )

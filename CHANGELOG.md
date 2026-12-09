@@ -2,6 +2,40 @@
 
 All notable changes to this maintained fork are documented in this file.
 
+## [3.0.2] - 2026-12-10
+
+### Added
+
+- Publish a rolling `dev` container tag from `main` and release tags. Pull
+  `ghcr.io/glowssama/gemini-balance:dev` to get the latest development image
+  without changing the image tag.
+- Add the OpenAI Responses API compatibility routes `/responses`,
+  `/v1/responses`, and `/openai/v1/responses`, including text, function calls,
+  JSON schema output, and SSE events.
+- Add an optional free-tier model allowlist. The Gemini model-list API does not
+  expose account tier or `0/0` quota information, so filtering is intentionally
+  an explicit, editable allowlist rather than a guessed quota check.
+
+### Fixed
+
+- Convert Responses `function_call_output` items to Gemini `functionResponse`
+  parts and preserve the function name through `call_id`.
+- Merge all Gemini response parts during streaming so text and function calls
+  are not lost when the first part is not the only meaningful part.
+- Map OpenAI `tool_choice` to Gemini `functionCallingConfig`, set
+  `finish_reason=tool_calls`, and map structured `response_format` requests to
+  Gemini JSON generation settings.
+- Return a clear HTTP 400 for `previous_response_id` because the proxy is
+  stateless; clients must send the full input history instead of silently
+  receiving an unrelated response.
+
+### Verification
+
+- Added regression coverage for Responses routes, function-call round trips,
+  streaming function-call events, free-tier filtering, tool schemas, and
+  structured output.
+- Tested the compatibility paths with `gemini-2.5-flash-lite` where available.
+
 ## [3.0.1] - 2026-12-10
 
 ### Fixed

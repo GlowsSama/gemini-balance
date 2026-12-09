@@ -128,6 +128,32 @@ def _process_text_with_image(text: str, model: str) -> List[Dict[str, Any]]:
     return parts
 
 
+def _tool_output_text(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        text_parts = []
+        for item in content:
+            if isinstance(item, dict) and isinstance(item.get("text"), str):
+                text_parts.append(item["text"])
+            elif isinstance(item, str):
+                text_parts.append(item)
+        if text_parts:
+            return "".join(text_parts)
+    return json.dumps(content, ensure_ascii=False)
+
+
+def _tool_response(content: Any) -> Dict[str, Any]:
+    text = _tool_output_text(content)
+    try:
+        parsed = json.loads(text)
+    except (TypeError, json.JSONDecodeError):
+        return {"result": text}
+    if isinstance(parsed, dict):
+        return parsed
+    return {"result": parsed}
+
+
 class OpenAIMessageConverter(MessageConverter):
     """OpenAI消息格式转换器"""
 
@@ -163,12 +189,31 @@ class OpenAIMessageConverter(MessageConverter):
     ) -> tuple[List[Dict[str, Any]], Optional[Dict[str, Any]]]:
         converted_messages = []
         system_instruction_parts = []
+        tool_call_names = {}
+        for msg in messages:
+            for tool_call in msg.get("tool_calls") or []:
+                if not isinstance(tool_call, dict):
+                    continue
+                call_id = tool_call.get("id")
+                name = tool_call.get("function", {}).get("name")
+                if call_id and name:
+                    tool_call_names[call_id] = name
 
         for idx, msg in enumerate(messages):
             role = msg.get("role", "")
             parts = []
 
-            if "content" in msg and isinstance(msg["content"], list):
+            if role == "tool":
+                name = msg.get("name") or tool_call_names.get(msg.get("tool_call_id"))
+                parts.append(
+                    {
+                        "functionResponse": {
+                            "name": name or "tool",
+                            "response": _tool_response(msg.get("content", "")),
+                        }
+                    }
+                )
+            elif "content" in msg and isinstance(msg["content"], list):
                 for content_item in msg["content"]:
                     if not isinstance(content_item, dict):
                         logger.warning(

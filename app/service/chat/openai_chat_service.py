@@ -111,6 +111,54 @@ def _build_tools(
     return [tool] if tool else []
 
 
+def _build_tool_config(
+    request: ChatRequest, tools: List[Dict[str, Any]]
+) -> Optional[Dict[str, Any]]:
+    """Translate OpenAI tool_choice into Gemini function-calling config."""
+    if not request.tool_choice or not tools:
+        return None
+
+    function_declarations = tools[0].get("functionDeclarations", [])
+    function_names = {
+        item.get("name")
+        for item in function_declarations
+        if isinstance(item, dict) and item.get("name")
+    }
+    if not function_names:
+        return None
+
+    mode = None
+    allowed_names = []
+    choice = request.tool_choice
+
+    if isinstance(choice, str):
+        normalized = choice.strip().lower()
+        if normalized == "none":
+            mode = "NONE"
+        elif normalized in {"required", "any"}:
+            mode = "ANY"
+        elif normalized == "auto":
+            mode = "AUTO"
+    elif isinstance(choice, dict):
+        function = choice.get("function")
+        name = None
+        if isinstance(function, dict):
+            name = function.get("name")
+        if not name:
+            name = choice.get("name")
+        if name in function_names:
+            mode = "ANY"
+            allowed_names = [name]
+
+    if not mode:
+        return None
+
+    function_config: Dict[str, Any] = {"mode": mode}
+    if allowed_names:
+        function_config["allowedFunctionNames"] = allowed_names
+    return {"functionCallingConfig": function_config}
+
+
 def _get_safety_settings(model: str) -> List[Dict[str, str]]:
     """获取安全设置"""
     # if (
@@ -140,12 +188,34 @@ def _validate_and_set_max_tokens(
         payload["generationConfig"]["maxOutputTokens"] = max_tokens
 
 
+def _apply_response_format(
+    payload: Dict[str, Any], response_format: Optional[Dict[str, Any]]
+) -> None:
+    if not isinstance(response_format, dict):
+        return
+
+    format_type = response_format.get("type")
+    if format_type == "json_object":
+        payload["generationConfig"]["responseMimeType"] = "application/json"
+    elif format_type == "json_schema":
+        json_schema = response_format.get("json_schema", {})
+        if not isinstance(json_schema, dict):
+            return
+        payload["generationConfig"]["responseMimeType"] = "application/json"
+        schema = json_schema.get("schema")
+        if isinstance(schema, dict):
+            payload["generationConfig"]["responseSchema"] = (
+                clean_gemini_json_schema(schema)
+            )
+
+
 def _build_payload(
     request: ChatRequest,
     messages: List[Dict[str, Any]],
     instruction: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """构建请求payload"""
+    tools = _build_tools(request, messages)
     payload = {
         "contents": messages,
         "generationConfig": {
@@ -154,12 +224,16 @@ def _build_payload(
             "topP": request.top_p,
             "topK": request.top_k,
         },
-        "tools": _build_tools(request, messages),
+        "tools": tools,
         "safetySettings": _get_safety_settings(request.model),
     }
+    tool_config = _build_tool_config(request, tools)
+    if tool_config:
+        payload["toolConfig"] = tool_config
 
     # 处理 max_tokens 参数
     _validate_and_set_max_tokens(payload, request.max_tokens, logger)
+    _apply_response_format(payload, request.response_format)
 
     # 处理 n 参数
     if request.n is not None and request.n > 0:

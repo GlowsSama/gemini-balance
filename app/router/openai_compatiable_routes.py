@@ -12,6 +12,7 @@ from app.handler.error_handler import handle_route_errors
 from app.handler.retry_handler import RetryHandler
 from app.log.logger import get_openai_compatible_logger
 from app.service.key.key_manager import KeyManager, get_key_manager_instance
+from app.service.model.model_service import ModelService
 from app.service.openai_compatiable.openai_compatiable_service import (
     OpenAICompatiableService,
 )
@@ -21,6 +22,7 @@ router = APIRouter()
 logger = get_openai_compatible_logger()
 
 security_service = SecurityService()
+model_service = ModelService()
 
 
 async def get_key_manager():
@@ -56,7 +58,8 @@ async def list_models(
             raise HTTPException(status_code=503, detail="No valid API keys available")
         logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")
         logger.info(f"Using API key: {redact_key_for_logging(api_key)}")
-        return await openai_service.get_models(api_key)
+        models = await openai_service.get_models(api_key)
+        return model_service.filter_openai_models(models)
 
 
 @router.post("/openai/v1/chat/completions")
@@ -80,6 +83,11 @@ async def chat_completion(
         logger.debug(f"Request: \n{request.model_dump_json(indent=2)}")
         logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")
         logger.info(f"Using API key: {redact_key_for_logging(current_api_key)}")
+
+        if not await model_service.check_model_support(request.model):
+            raise HTTPException(
+                status_code=400, detail=f"Model {request.model} is not supported"
+            )
 
         raw_response = None
         if is_image_chat:
@@ -143,6 +151,10 @@ async def embedding(
             raise HTTPException(status_code=503, detail="No valid API keys available")
         logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")
         logger.info(f"Using API key: {redact_key_for_logging(api_key)}")
+        if not await model_service.check_model_support(request.model):
+            raise HTTPException(
+                status_code=400, detail=f"Model {request.model} is not supported"
+            )
         return await openai_service.create_embeddings(
             input_text=request.input, model=request.model, api_key=api_key
         )

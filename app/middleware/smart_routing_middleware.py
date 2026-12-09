@@ -67,8 +67,9 @@ class SmartRoutingMiddleware(BaseHTTPMiddleware):
             r"^/gemini/v1beta/models/[^/:]+:(generate|streamGenerate)Content$",  # Gemini带前缀
             r"^/v1beta/models$",  # Gemini模型列表
             r"^/gemini/v1beta/models$",  # Gemini带前缀的模型列表
-            r"^/v1/(chat/completions|models|embeddings|images/generations|audio/speech)$",  # v1格式
-            r"^/openai/v1/(chat/completions|models|embeddings|images/generations|audio/speech)$",  # OpenAI格式
+            r"^/responses$",  # Responses API shorthand
+            r"^/v1/(chat/completions|responses|models|embeddings|images/generations|audio/speech)$",  # v1格式
+            r"^/openai/v1/(chat/completions|responses|models|embeddings|images/generations|audio/speech)$",  # OpenAI格式
             r"^/hf/v1/(chat/completions|models|embeddings|images/generations|audio/speech)$",  # HF格式
             r"^/vertex-express/v1beta/models/[^/:]+:(generate|streamGenerate)Content$",  # Vertex Express Gemini格式
             r"^/vertex-express/v1beta/models$",  # Vertex Express模型列表
@@ -140,6 +141,8 @@ class SmartRoutingMiddleware(BaseHTTPMiddleware):
     def fix_openai_by_operation(self, path: str, method: str) -> tuple:
         """根据操作类型修复OpenAI格式"""
         if method == "POST":
+            if "responses" in path.lower():
+                return "/openai/v1/responses", {"type": "openai_responses"}
             if "chat" in path.lower() or "completion" in path.lower():
                 return "/openai/v1/chat/completions", {"type": "openai_chat"}
             elif "embedding" in path.lower():
@@ -157,6 +160,8 @@ class SmartRoutingMiddleware(BaseHTTPMiddleware):
     def fix_v1_by_operation(self, path: str, method: str) -> tuple:
         """根据操作类型修复v1格式"""
         if method == "POST":
+            if "responses" in path.lower():
+                return "/v1/responses", {"type": "v1_responses"}
             if "chat" in path.lower() or "completion" in path.lower():
                 return "/v1/chat/completions", {"type": "v1_chat"}
             elif "embedding" in path.lower():

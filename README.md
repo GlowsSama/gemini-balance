@@ -11,7 +11,7 @@
 
 > **Maintenance fork**: This repository is maintained from
 > [snailyp/gemini-balance](https://github.com/snailyp/gemini-balance). It is not
-> the original upstream. Version `3.0.1` updates Gemini compatibility,
+> the original upstream. Version `3.0.2` updates Gemini compatibility,
 > administrator authentication, retry behavior, dependencies, and deployment.
 >
 > **License**: This project remains licensed under
@@ -29,7 +29,7 @@ OpenAI-compatible endpoints, and includes an authenticated administration UI.
 
 The maintained fork focuses on forward-compatible request handling, native
 Gemini response passthrough, safe key rotation, and a deployment path that works
-without an external database. See [CHANGELOG.md](CHANGELOG.md) for the `3.0.1`
+without an external database. See [CHANGELOG.md](CHANGELOG.md) for the `3.0.2`
 changes and [SECURITY.md](SECURITY.md) before exposing the service publicly.
 
 <details>
@@ -62,6 +62,8 @@ app/
 *   **Multi-Key Load Balancing**: Supports configuring multiple Gemini API Keys (`API_KEYS`) for automatic sequential polling.
 *   **Authenticated Administration**: Configuration, key management, scheduler, statistics, and error-log APIs require `AUTH_TOKEN`.
 *   **Gemini Compatibility**: Sends upstream keys with `x-goog-api-key`, accepts forward-compatible request fields, and preserves native JSON/SSE responses.
+*   **Responses API**: Provides `/v1/responses` and `/openai/v1/responses` adapters for text, function calls, structured JSON, and SSE streaming.
+*   **Free-Tier Model Filtering**: Optionally restricts model listing and request validation to an editable allowlist. Gemini does not expose account tier or `0/0` quota through `models.list`, so the allowlist is explicit rather than inferred.
 *   **Safe Retries**: Honors `Retry-After`, applies temporary cooldowns for `429`/`5xx`/network failures, and never replays a stream after output has started.
 *   **Model Aliases**: Use `MODEL_ALIASES` and combine `-search`, `-image`, and `-non-thinking` suffixes, such as `fast-search-image-non-thinking`.
 *   **Visual Configuration**: Configurations modified through the admin backend take effect immediately without restarting.
@@ -90,6 +92,7 @@ app/
 *   **Proxy Support**: Supports HTTP/SOCKS5 proxies (`PROXIES`).
 *   **Docker Support**: Provides Docker images for both AMD and ARM architectures.
     *   Image Address: `ghcr.io/glowssama/gemini-balance:latest`
+    *   Rolling development image: `ghcr.io/glowssama/gemini-balance:dev`
 
 ---
 
@@ -113,6 +116,10 @@ app/
 1.  **Pull Image**:
     ```bash
     docker pull ghcr.io/glowssama/gemini-balance:latest
+    ```
+    For the latest build from `main` or a release tag, pull `:dev` instead:
+    ```bash
+    docker pull ghcr.io/glowssama/gemini-balance:dev
     ```
 2.  **Prepare `.env` file**:
     Copy `.env.example` to `.env` and configure it.
@@ -175,6 +182,12 @@ This endpoint is directly forwarded to official OpenAI Compatible API format end
 *   `POST /openai/v1/chat/completions`: Chat completion (Recommended).
 *   `POST /openai/v1/embeddings`: Create text embeddings.
 *   `POST /openai/v1/images/generations`: Generate images.
+*   `POST /responses`: Responses API shorthand used by some Codex-compatible clients.
+*   `POST /v1/responses`: OpenAI Responses API compatibility adapter.
+*   `POST /openai/v1/responses`: Responses API adapter under the prefixed route.
+
+Responses API support is stateless. `previous_response_id` is rejected with
+HTTP 400; send the complete conversation in `input` instead.
 
 ---
 
@@ -203,6 +216,8 @@ This endpoint is directly forwarded to official OpenAI Compatible API format end
 | `IMAGE_MODELS` | Models supporting image generation | `["gemini-2.0-flash-exp", "gemini-2.5-flash-image-preview"]` |
 | `SEARCH_MODELS` | Models supporting web search | `["gemini-2.5-flash","gemini-2.5-pro"]` |
 | `FILTERED_MODELS` | Disabled models | `[]` |
+| `FREE_TIER_MODEL_FILTER_ENABLED` | Restrict model listing and request validation to the free-tier allowlist | `false` |
+| `FREE_TIER_MODELS` | Models allowed when free-tier filtering is enabled; `gemini-2.5-pro` is intentionally not included by default | `["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-embedding-001", "gemini-embedding-2"]` |
 | `TOOLS_CODE_EXECUTION_ENABLED` | Enable code execution tool | `false` |
 | `SHOW_SEARCH_LINK` | Display search result links in response | `true` |
 | `SHOW_THINKING_PROCESS` | Display model's thinking process | `true` |

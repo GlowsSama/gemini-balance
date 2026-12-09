@@ -21,6 +21,14 @@ DEFAULT_FILTER_MODELS = [
     "text-bison-001",
     "embedding-gecko-001",
 ]
+DEFAULT_FREE_TIER_MODELS = [
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-flash-latest",
+    "gemini-flash-lite-latest",
+    "gemini-embedding-001",
+    "gemini-embedding-2",
+]
 DEFAULT_CREATE_IMAGE_MODEL = "imagen-3.0-generate-002"
 
 # 图像生成相关常量
