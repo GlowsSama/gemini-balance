@@ -30,9 +30,39 @@ from app.core.constants import (
 from app.log.logger import Logger
 
 
+def normalize_hidden_models(values: Any) -> List[str]:
+    """Normalize model IDs stored in HIDDEN_MODELS."""
+    if values is None:
+        return []
+    if isinstance(values, str):
+        raw_values = values.strip()
+        if not raw_values:
+            return []
+        try:
+            decoded = json.loads(raw_values)
+            values = decoded if isinstance(decoded, list) else [raw_values]
+        except json.JSONDecodeError:
+            values = raw_values.split(",")
+    if not isinstance(values, (list, tuple, set)):
+        return []
+
+    normalized: List[str] = []
+    seen: set[str] = set()
+    for value in values:
+        if not isinstance(value, str):
+            continue
+        model_id = value.strip()
+        if model_id.startswith("models/"):
+            model_id = model_id.removeprefix("models/")
+        if model_id and model_id not in seen:
+            normalized.append(model_id)
+            seen.add(model_id)
+    return normalized
+
+
 class Settings(BaseSettings):
     # 数据库配置
-    DATABASE_TYPE: str = "sqlite"  # sqlite 或 mysql
+    DATABASE_TYPE: str = "sqlite"  # sqlite, mysql 或 postgresql
     SQLITE_DATABASE: str = "default_db"
     MYSQL_HOST: str = ""
     MYSQL_PORT: int = 3306
@@ -40,6 +70,21 @@ class Settings(BaseSettings):
     MYSQL_PASSWORD: str = ""
     MYSQL_DATABASE: str = ""
     MYSQL_SOCKET: str = ""
+    PGSQL_HOST: str = ""
+    PGSQL_PORT: int = Field(default=5432, ge=1, le=65535)
+    PGSQL_USER: str = ""
+    PGSQL_PASSWORD: str = ""
+    PGSQL_DATABASE: str = ""
+    PGSQL_SSL_MODE: str = ""
+
+    @field_validator("DATABASE_TYPE")
+    def validate_database_type(cls, v: str) -> str:
+        normalized = v.strip().lower()
+        if normalized not in {"sqlite", "mysql", "postgresql"}:
+            raise ValueError(
+                "DATABASE_TYPE must be one of 'sqlite', 'mysql', or 'postgresql'"
+            )
+        return normalized
 
     # 验证 MySQL 配置
     @field_validator(
@@ -52,6 +97,42 @@ class Settings(BaseSettings):
                     "MySQL configuration is required when DATABASE_TYPE is 'mysql'"
                 )
         return v
+
+    # 验证 PostgreSQL 配置
+    @field_validator(
+        "PGSQL_HOST",
+        "PGSQL_PORT",
+        "PGSQL_USER",
+        "PGSQL_PASSWORD",
+        "PGSQL_DATABASE",
+    )
+    def validate_postgresql_config(cls, v: Any, info: ValidationInfo) -> Any:
+        if info.data.get("DATABASE_TYPE") == "postgresql":
+            if v is None or v == "":
+                raise ValueError(
+                    "PostgreSQL configuration is required when "
+                    "DATABASE_TYPE is 'postgresql'"
+                )
+        return v
+
+    @field_validator("PGSQL_SSL_MODE")
+    def validate_postgresql_ssl_mode(cls, v: str) -> str:
+        normalized = v.strip().lower()
+        allowed_modes = {
+            "",
+            "disable",
+            "allow",
+            "prefer",
+            "require",
+            "verify-ca",
+            "verify-full",
+        }
+        if normalized not in allowed_modes:
+            raise ValueError(
+                "PGSQL_SSL_MODE must be one of: disable, allow, prefer, "
+                "require, verify-ca, verify-full"
+            )
+        return normalized
 
     # API相关配置
     API_KEYS: List[str] = []
@@ -81,6 +162,7 @@ class Settings(BaseSettings):
     SEARCH_MODELS: List[str] = ["gemini-2.5-flash", "gemini-2.5-pro"]
     IMAGE_MODELS: List[str] = ["gemini-2.0-flash-exp", "gemini-2.5-flash-image-preview"]
     FILTERED_MODELS: List[str] = DEFAULT_FILTER_MODELS
+    HIDDEN_MODELS: List[str] = []
     FREE_TIER_MODEL_FILTER_ENABLED: bool = False
     FREE_TIER_MODELS: List[str] = DEFAULT_FREE_TIER_MODELS
     TOOLS_CODE_EXECUTION_ENABLED: bool = False
@@ -165,6 +247,10 @@ class Settings(BaseSettings):
     )
     ADMIN_COOKIE_SECURE: Optional[bool] = None
     CORS_ALLOW_ORIGINS: List[str] = []
+
+    @field_validator("HIDDEN_MODELS", mode="before")
+    def validate_hidden_models(cls, v: Any) -> List[str]:
+        return normalize_hidden_models(v)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)

@@ -1,21 +1,30 @@
 import asyncio
+import json
 import time
 import unittest
+from types import SimpleNamespace
 from typing import Optional
 from unittest.mock import AsyncMock, patch
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
-from app.config.config import _parse_db_value, settings
+from app.config.config import (
+    Settings,
+    _parse_db_value,
+    normalize_hidden_models,
+    settings,
+)
 from app.core.application import create_app
+from app.database.urls import build_postgresql_urls
 from app.domain.gemini_models import GeminiContent, GeminiRequest, VerifySelectedKeysRequest
 from app.domain.openai_models import ChatRequest, ResponsesRequest
 from app.exception.upstream import UpstreamApiError, get_error_details
 from app.handler.message_converter import OpenAIMessageConverter
 from app.handler.response_handler import OpenAIResponseHandler
 from app.handler.retry_handler import RetryHandler
-from app.router import config_routes
+from app.router import config_routes, gemini_routes
 from app.router.gemini_routes import verify_selected_keys
 from app.service.chat.gemini_chat_service import (
     GeminiChatService,
@@ -35,6 +44,7 @@ from app.service.chat.responses_adapter import (
 from app.service.chat.vertex_express_chat_service import (
     _build_tools as build_vertex_tools,
 )
+from app.service.config.config_service import ConfigService
 from app.service.key.key_manager import KeyManager
 from app.service.model.model_service import ModelService
 from app.utils.gemini_schema import clean_gemini_json_schema
@@ -79,6 +89,120 @@ class TestConfigPersistence(unittest.TestCase):
                 Optional[bool],
             )
         )
+
+    def test_hidden_models_are_normalized_and_deduplicated(self):
+        self.assertEqual(
+            normalize_hidden_models(
+                " models/gemini-2.5-pro, gemini-2.5-flash,"
+                "models/gemini-2.5-pro,, "
+            ),
+            ["gemini-2.5-pro", "gemini-2.5-flash"],
+        )
+        self.assertEqual(
+            Settings(_env_file=None, HIDDEN_MODELS=["models/model-a", " model-b "])
+            .HIDDEN_MODELS,
+            ["model-a", "model-b"],
+        )
+
+    def test_hidden_models_are_normalized_before_config_update(self):
+        normalized = ["gemini-2.5-pro", "gemini-2.5-flash-search"]
+        existing_settings = [
+            {
+                "key": "HIDDEN_MODELS",
+                "value": json.dumps(normalized),
+                "description": "HIDDEN_MODELS配置项",
+            }
+        ]
+
+        with (
+            patch.object(settings, "HIDDEN_MODELS", []),
+            patch(
+                "app.service.config.config_service.get_all_settings",
+                new=AsyncMock(return_value=existing_settings),
+            ),
+            patch(
+                "app.service.config.config_service.reset_key_manager_instance",
+                new=AsyncMock(),
+            ),
+            patch(
+                "app.service.config.config_service.get_key_manager_instance",
+                new=AsyncMock(),
+            ),
+            patch.object(
+                ConfigService,
+                "get_config",
+                new=AsyncMock(return_value={}),
+            ),
+        ):
+            result = asyncio.run(
+                ConfigService.update_config(
+                    {
+                        "HIDDEN_MODELS": [
+                            " models/gemini-2.5-pro ",
+                            "gemini-2.5-flash-search",
+                            "models/gemini-2.5-pro",
+                        ]
+                    }
+                )
+            )
+
+            self.assertEqual(result, {})
+            self.assertEqual(settings.HIDDEN_MODELS, normalized)
+
+    def test_postgresql_settings_require_complete_valid_configuration(self):
+        valid_config = {
+            "DATABASE_TYPE": "postgresql",
+            "PGSQL_HOST": "db.example",
+            "PGSQL_PORT": 5432,
+            "PGSQL_USER": "gemini",
+            "PGSQL_PASSWORD": "secret",
+            "PGSQL_DATABASE": "gemini_balance",
+        }
+
+        for override in (
+            {"PGSQL_HOST": ""},
+            {"PGSQL_PASSWORD": ""},
+            {"PGSQL_PORT": 0},
+            {"PGSQL_PORT": 70000},
+        ):
+            with self.subTest(override=override):
+                with self.assertRaises(ValidationError):
+                    Settings(
+                        _env_file=None,
+                        **{**valid_config, **override},
+                    )
+
+    def test_postgresql_urls_escape_credentials_and_map_ssl_modes(self):
+        config = SimpleNamespace(
+            PGSQL_USER="user name",
+            PGSQL_PASSWORD="p@ss:/ word",
+            PGSQL_DATABASE="db name/ops",
+            PGSQL_HOST="db.example",
+            PGSQL_PORT=5432,
+            PGSQL_SSL_MODE="verify-full",
+        )
+
+        sync_url, async_url = build_postgresql_urls(config)
+        self.assertEqual(
+            sync_url,
+            "postgresql+psycopg2://user%20name:p%40ss%3A%2F%20word@"
+            "db.example:5432/db%20name%2Fops?sslmode=verify-full",
+        )
+        self.assertEqual(
+            async_url,
+            "postgresql+asyncpg://user%20name:p%40ss%3A%2F%20word@"
+            "db.example:5432/db%20name%2Fops?ssl=true",
+        )
+
+        config.PGSQL_SSL_MODE = "disable"
+        sync_url, async_url = build_postgresql_urls(config)
+        self.assertTrue(sync_url.endswith("?sslmode=disable"))
+        self.assertTrue(async_url.endswith("?ssl=false"))
+
+        config.PGSQL_SSL_MODE = ""
+        sync_url, async_url = build_postgresql_urls(config)
+        self.assertNotIn("?", sync_url)
+        self.assertNotIn("?", async_url)
 
 
 class TestKeyManagerFailureHandling(unittest.IsolatedAsyncioTestCase):
@@ -538,6 +662,179 @@ class TestRequestCompatibility(unittest.TestCase):
 
 
 class TestModelFiltering(unittest.TestCase):
+    def test_hidden_base_model_is_removed_from_native_and_openai_lists(self):
+        payload = {
+            "models": [
+                {"name": "models/gemini-2.5-flash-lite"},
+                {"name": "models/gemini-2.5-pro-preview"},
+            ]
+        }
+
+        async def fake_get_models(_api_key):
+            return {
+                "models": [
+                    {"name": model["name"]} for model in payload.get("models", [])
+                ]
+            }
+
+        service = ModelService()
+        with (
+            patch.object(settings, "FILTERED_MODELS", []),
+            patch.object(settings, "FREE_TIER_MODEL_FILTER_ENABLED", False),
+            patch.object(settings, "HIDDEN_MODELS", ["gemini-2.5-pro-preview"]),
+            patch.object(settings, "CREATE_IMAGE_MODEL", ""),
+            patch(
+                "app.service.model.model_service.GeminiApiClient.get_models",
+                new=AsyncMock(side_effect=fake_get_models),
+            ),
+        ):
+            native_result = asyncio.run(service.get_gemini_models("api-key"))
+            openai_result = asyncio.run(
+                service.get_gemini_openai_models("api-key")
+            )
+            request_allowed = asyncio.run(
+                service.check_model_support("gemini-2.5-pro-preview")
+            )
+
+        self.assertEqual(
+            [model["name"] for model in native_result["models"]],
+            ["models/gemini-2.5-flash-lite"],
+        )
+        self.assertEqual(
+            [model["id"] for model in openai_result["data"]],
+            ["gemini-2.5-flash-lite"],
+        )
+        self.assertFalse(request_allowed)
+
+    def test_derived_models_can_be_hidden_independently(self):
+        payload = {"models": [{"name": "models/gemini-2.5-flash"}]}
+        with (
+            patch.object(settings, "FILTERED_MODELS", []),
+            patch.object(settings, "FREE_TIER_MODEL_FILTER_ENABLED", False),
+            patch.object(
+                settings,
+                "HIDDEN_MODELS",
+                [
+                    "gemini-2.5-flash-search",
+                    "gemini-2.5-flash-image",
+                    "gemini-2.5-flash-non-thinking",
+                    "imagen-3.0-generate-002-chat",
+                ],
+            ),
+            patch.object(settings, "SEARCH_MODELS", ["gemini-2.5-flash"]),
+            patch.object(settings, "IMAGE_MODELS", ["gemini-2.5-flash"]),
+            patch.object(settings, "THINKING_MODELS", ["gemini-2.5-flash"]),
+            patch.object(
+                settings, "CREATE_IMAGE_MODEL", "imagen-3.0-generate-002"
+            ),
+        ):
+            result = asyncio.run(
+                ModelService().convert_to_openai_models_format(payload)
+            )
+
+        self.assertEqual(
+            [model["id"] for model in result["data"]],
+            ["gemini-2.5-flash"],
+        )
+
+    def test_ui_model_payload_keeps_hidden_models_disabled(self):
+        payload = {"models": [{"name": "models/gemini-2.5-flash"}]}
+        with (
+            patch.object(settings, "FILTERED_MODELS", []),
+            patch.object(settings, "FREE_TIER_MODEL_FILTER_ENABLED", False),
+            patch.object(
+                settings,
+                "HIDDEN_MODELS",
+                ["gemini-2.5-flash", "gemini-2.5-flash-search"],
+            ),
+            patch.object(settings, "SEARCH_MODELS", ["gemini-2.5-flash"]),
+            patch.object(settings, "IMAGE_MODELS", []),
+            patch.object(settings, "THINKING_MODELS", []),
+            patch.object(settings, "CREATE_IMAGE_MODEL", ""),
+        ):
+            result = asyncio.run(
+                ModelService().convert_to_openai_models_format(
+                    payload,
+                    apply_hidden_filter=False,
+                    include_visibility_metadata=True,
+                )
+            )
+
+        self.assertEqual(
+            [(model["id"], model["enabled"]) for model in result["data"]],
+            [
+                ("gemini-2.5-flash", False),
+                ("gemini-2.5-flash-search", False),
+            ],
+        )
+        self.assertTrue(result["data"][1]["is_derived"])
+
+    def test_chat_suffix_is_only_valid_for_create_image_model(self):
+        service = ModelService()
+        with (
+            patch.object(settings, "FILTERED_MODELS", []),
+            patch.object(settings, "FREE_TIER_MODEL_FILTER_ENABLED", False),
+            patch.object(settings, "HIDDEN_MODELS", []),
+            patch.object(
+                settings, "CREATE_IMAGE_MODEL", "imagen-3.0-generate-002"
+            ),
+        ):
+            self.assertFalse(
+                asyncio.run(
+                    service.check_model_support("gemini-2.5-flash-chat")
+                )
+            )
+            self.assertTrue(
+                asyncio.run(
+                    service.check_model_support(
+                        "imagen-3.0-generate-002-chat"
+                    )
+                )
+            )
+
+    def test_hidden_native_model_route_returns_400(self):
+        app = FastAPI()
+        app.include_router(gemini_routes.router)
+
+        async def fake_key():
+            return "upstream-key"
+
+        async def fake_key_manager():
+            return AsyncMock()
+
+        async def fake_chat_service():
+            return AsyncMock()
+
+        app.dependency_overrides[gemini_routes.get_next_working_key] = fake_key
+        app.dependency_overrides[gemini_routes.get_key_manager] = (
+            fake_key_manager
+        )
+        app.dependency_overrides[gemini_routes.get_chat_service] = (
+            fake_chat_service
+        )
+
+        with (
+            patch.object(settings, "AUTH_TOKEN", "secret-token"),
+            patch.object(settings, "FILTERED_MODELS", []),
+            patch.object(settings, "FREE_TIER_MODEL_FILTER_ENABLED", False),
+            patch.object(settings, "HIDDEN_MODELS", ["gemini-2.5-flash-lite"]),
+        ):
+            response = TestClient(app).post(
+                "/gemini/v1beta/models/"
+                "gemini-2.5-flash-lite:generateContent?key=secret-token",
+                json={
+                    "contents": [
+                        {"role": "user", "parts": [{"text": "hello"}]}
+                    ]
+                },
+            )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(
+            response.json()["detail"],
+            "Model gemini-2.5-flash-lite is not supported",
+        )
+
     def test_free_tier_filter_can_be_disabled(self):
         payload = {
             "models": [

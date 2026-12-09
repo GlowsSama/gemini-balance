@@ -2,6 +2,35 @@
 
 All notable changes to this maintained fork are documented in this file.
 
+## [3.0.3] - 2026-12-10
+
+### Added
+
+- Add optional PostgreSQL support through `docker-compose.postgres.yml`, with
+  `psycopg2` for synchronous SQLAlchemy connections and `asyncpg` for the
+  application database pool.
+- Add a model visibility panel to the admin configuration page. Models can be
+  searched, hidden individually, or hidden in bulk, including derived
+  `-search`, `-image`, `-non-thinking`, and `-chat` aliases.
+- Add `HIDDEN_MODELS` and normalize entries from comma-separated strings or
+  JSON lists, including deduplication and removal of the `models/` prefix.
+
+### Changed
+
+- Disable and comment out the legacy free-tier allowlist in `.env.example`.
+  Manual visibility filtering is the recommended default because Gemini's
+  model-list API does not expose account tier or `0/0` quota state.
+- Keep the default Docker Compose deployment on SQLite. PostgreSQL is an
+  explicit overlay and does not replace the simple default setup.
+
+### Fixed
+
+- Reject hidden models consistently in native Gemini, OpenAI-compatible, and
+  Responses API requests.
+- Keep hidden models visible to the admin panel with `enabled=false` so they
+  can be selected again without losing them from the UI.
+- Ensure the `-chat` proxy suffix is accepted only for `CREATE_IMAGE_MODEL`.
+
 ## [3.0.2] - 2026-12-10
 
 ### Added

@@ -8,6 +8,7 @@ from sqlalchemy import create_engine, MetaData
 from sqlalchemy.ext.declarative import declarative_base
 
 from app.config.config import settings
+from app.database.urls import build_postgresql_urls
 from app.log.logger import get_database_logger
 
 logger = get_database_logger()
@@ -19,13 +20,20 @@ if settings.DATABASE_TYPE == "sqlite":
     data_dir.mkdir(exist_ok=True)
     db_path = data_dir / settings.SQLITE_DATABASE
     DATABASE_URL = f"sqlite:///{db_path}"
+    ASYNC_DATABASE_URL = DATABASE_URL
 elif settings.DATABASE_TYPE == "mysql":
     if settings.MYSQL_SOCKET:
         DATABASE_URL = f"mysql+pymysql://{settings.MYSQL_USER}:{quote_plus(settings.MYSQL_PASSWORD)}@/{settings.MYSQL_DATABASE}?unix_socket={settings.MYSQL_SOCKET}"
     else:
         DATABASE_URL = f"mysql+pymysql://{settings.MYSQL_USER}:{quote_plus(settings.MYSQL_PASSWORD)}@{settings.MYSQL_HOST}:{settings.MYSQL_PORT}/{settings.MYSQL_DATABASE}"
+    ASYNC_DATABASE_URL = DATABASE_URL
+elif settings.DATABASE_TYPE == "postgresql":
+    DATABASE_URL, ASYNC_DATABASE_URL = build_postgresql_urls(settings)
 else:
-    raise ValueError("Unsupported database type. Please set DATABASE_TYPE to 'sqlite' or 'mysql'.")
+    raise ValueError(
+        "Unsupported database type. Please set DATABASE_TYPE to "
+        "'sqlite', 'mysql', or 'postgresql'."
+    )
 
 # 创建数据库引擎
 # pool_pre_ping=True: 在从连接池获取连接前执行简单的 "ping" 测试，确保连接有效
@@ -44,9 +52,11 @@ Base = declarative_base(metadata=metadata)
 #                    如果遇到连接失效问题，可以尝试调低此值，使其小于实际的 wait_timeout 或网络超时时间。
 # databases 库会自动处理连接失效后的重连尝试。
 if settings.DATABASE_TYPE == "sqlite":
-    database = Database(DATABASE_URL)
+    database = Database(ASYNC_DATABASE_URL)
 else:
-    database = Database(DATABASE_URL, min_size=5, max_size=20, pool_recycle=1800)
+    database = Database(
+        ASYNC_DATABASE_URL, min_size=5, max_size=20, pool_recycle=1800
+    )
 
 async def connect_to_db():
     """

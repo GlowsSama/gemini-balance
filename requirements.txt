@@ -14,7 +14,9 @@ pymysql==1.2.4
 sqlalchemy==2.0.59
 aiomysql==0.3.2
 aiosqlite==0.22.1
+asyncpg==0.31.0
 databases==0.9.0
+psycopg2-binary==2.9.11
 python-dotenv==1.2.4
 apscheduler==3.11.3
 packaging==26.4

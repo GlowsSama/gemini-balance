@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from sqlalchemy import insert, update
 
 from app.config.config import Settings as ConfigSettings
-from app.config.config import settings
+from app.config.config import normalize_hidden_models, settings
 from app.database.connection import database
 from app.database.models import Settings
 from app.database.services import get_all_settings
@@ -34,7 +34,13 @@ class ConfigService:
 
     @staticmethod
     async def update_config(config_data: Dict[str, Any]) -> Dict[str, Any]:
-        for key, value in config_data.items():
+        normalized_config = dict(config_data)
+        if "HIDDEN_MODELS" in normalized_config:
+            normalized_config["HIDDEN_MODELS"] = normalize_hidden_models(
+                normalized_config["HIDDEN_MODELS"]
+            )
+
+        for key, value in normalized_config.items():
             if hasattr(settings, key):
                 setattr(settings, key, value)
                 logger.debug(f"Updated setting in memory: {key}")
@@ -51,7 +57,7 @@ class ConfigService:
         now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
 
         # 准备要更新或插入的数据
-        for key, value in config_data.items():
+        for key, value in normalized_config.items():
             # 处理不同类型的值
             if isinstance(value, list):
                 db_value = json.dumps(value)
@@ -240,7 +246,12 @@ class ConfigService:
                     detail="No valid API keys available to fetch model list.",
                 )
 
-            models = await model_service.get_gemini_openai_models(api_key)
+            models = await model_service.get_gemini_openai_models(
+                api_key,
+                apply_free_tier_filter=False,
+                apply_hidden_filter=False,
+                include_visibility_metadata=True,
+            )
             return models
         except HTTPException as e:
             raise e

@@ -11,8 +11,9 @@
 
 > **Maintenance fork**: This repository is maintained from
 > [snailyp/gemini-balance](https://github.com/snailyp/gemini-balance). It is not
-> the original upstream. Version `3.0.2` updates Gemini compatibility,
-> administrator authentication, retry behavior, dependencies, and deployment.
+> the original upstream. Version `3.0.3` adds optional PostgreSQL deployment,
+> model visibility controls, Gemini compatibility, administrator
+> authentication, and retry behavior.
 >
 > **License**: This project remains licensed under
 > [CC BY-NC 4.0](LICENSE). Commercial use, resale, paid API hosting, and other
@@ -29,7 +30,7 @@ OpenAI-compatible endpoints, and includes an authenticated administration UI.
 
 The maintained fork focuses on forward-compatible request handling, native
 Gemini response passthrough, safe key rotation, and a deployment path that works
-without an external database. See [CHANGELOG.md](CHANGELOG.md) for the `3.0.2`
+without an external database. See [CHANGELOG.md](CHANGELOG.md) for the `3.0.3`
 changes and [SECURITY.md](SECURITY.md) before exposing the service publicly.
 
 <details>
@@ -63,7 +64,8 @@ app/
 *   **Authenticated Administration**: Configuration, key management, scheduler, statistics, and error-log APIs require `AUTH_TOKEN`.
 *   **Gemini Compatibility**: Sends upstream keys with `x-goog-api-key`, accepts forward-compatible request fields, and preserves native JSON/SSE responses.
 *   **Responses API**: Provides `/v1/responses` and `/openai/v1/responses` adapters for text, function calls, structured JSON, and SSE streaming.
-*   **Free-Tier Model Filtering**: Optionally restricts model listing and request validation to an editable allowlist. Gemini does not expose account tier or `0/0` quota through `models.list`, so the allowlist is explicit rather than inferred.
+*   **Model Visibility Panel**: Search, select, and bulk show/hide models in the admin configuration page. Hidden models are removed from downstream lists and request validation.
+*   **Optional PostgreSQL**: Keep SQLite as the default, or start the PostgreSQL overlay for centralized deployments without changing the base Compose file.
 *   **Safe Retries**: Honors `Retry-After`, applies temporary cooldowns for `429`/`5xx`/network failures, and never replays a stream after output has started.
 *   **Model Aliases**: Use `MODEL_ALIASES` and combine `-search`, `-image`, and `-non-thinking` suffixes, such as `fast-search-image-non-thinking`.
 *   **Visual Configuration**: Configurations modified through the admin backend take effect immediately without restarting.
@@ -110,6 +112,13 @@ app/
     ```bash
     docker-compose up -d
     ```
+
+    To use PostgreSQL instead:
+    ```bash
+    docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
+    ```
+    Set `PGSQL_USER`, `PGSQL_PASSWORD`, and `PGSQL_DATABASE` in `.env` first.
+    PostgreSQL data is stored in a separate named volume.
 
 ### Option 2: Docker Command
 
@@ -197,7 +206,7 @@ HTTP 400; send the complete conversation in `input` instead.
 | Configuration Item | Description | Default Value |
 | :--- | :--- | :--- |
 | **Database** | | |
-| `DATABASE_TYPE` | `mysql` or `sqlite` | `sqlite` |
+| `DATABASE_TYPE` | `sqlite`, `mysql`, or `postgresql` | `sqlite` |
 | `SQLITE_DATABASE` | Path for SQLite database file | `default_db` |
 | `MYSQL_HOST` | MySQL host address | `localhost` |
 | `MYSQL_SOCKET` | MySQL socket address | `/var/run/mysqld/mysqld.sock` |
@@ -205,6 +214,12 @@ HTTP 400; send the complete conversation in `input` instead.
 | `MYSQL_USER` | MySQL username | `your_db_user` |
 | `MYSQL_PASSWORD` | MySQL password | `your_db_password` |
 | `MYSQL_DATABASE` | MySQL database name | `defaultdb` |
+| `PGSQL_HOST` | PostgreSQL host when `DATABASE_TYPE=postgresql` | `localhost` |
+| `PGSQL_PORT` | PostgreSQL port when `DATABASE_TYPE=postgresql` | `5432` |
+| `PGSQL_USER` | PostgreSQL username when `DATABASE_TYPE=postgresql` | `gemini_balance` |
+| `PGSQL_PASSWORD` | PostgreSQL password when `DATABASE_TYPE=postgresql` | `change_me` |
+| `PGSQL_DATABASE` | PostgreSQL database name when `DATABASE_TYPE=postgresql` | `gemini_balance` |
+| `PGSQL_SSL_MODE` | PostgreSQL SSL mode | empty or `disable` |
 | **API** | | |
 | `API_KEYS` | **Required**, list of Gemini API keys | `[]` |
 | `ALLOWED_TOKENS` | **Required**, list of access tokens | `[]` |
@@ -216,8 +231,9 @@ HTTP 400; send the complete conversation in `input` instead.
 | `IMAGE_MODELS` | Models supporting image generation | `["gemini-2.0-flash-exp", "gemini-2.5-flash-image-preview"]` |
 | `SEARCH_MODELS` | Models supporting web search | `["gemini-2.5-flash","gemini-2.5-pro"]` |
 | `FILTERED_MODELS` | Disabled models | `[]` |
-| `FREE_TIER_MODEL_FILTER_ENABLED` | Restrict model listing and request validation to the free-tier allowlist | `false` |
-| `FREE_TIER_MODELS` | Models allowed when free-tier filtering is enabled; `gemini-2.5-pro` is intentionally not included by default | `["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-embedding-001", "gemini-embedding-2"]` |
+| `HIDDEN_MODELS` | Models hidden from lists and request validation; editable in the admin panel | `[]` |
+| `FREE_TIER_MODEL_FILTER_ENABLED` | Legacy free-tier allowlist switch, commented out in the example config | `false` |
+| `FREE_TIER_MODELS` | Legacy free-tier allowlist, commented out in the example config | retained for compatibility |
 | `TOOLS_CODE_EXECUTION_ENABLED` | Enable code execution tool | `false` |
 | `SHOW_SEARCH_LINK` | Display search result links in response | `true` |
 | `SHOW_THINKING_PROCESS` | Display model's thinking process | `true` |

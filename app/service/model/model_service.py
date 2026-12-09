@@ -16,23 +16,64 @@ class ModelService:
         return name.split("/")[-1] if isinstance(name, str) else ""
 
     @staticmethod
+    def is_model_hidden(model_id: str) -> bool:
+        """Return whether a model, its alias, or its base model is hidden."""
+        if not isinstance(model_id, str):
+            return False
+
+        candidate = model_id.strip().split("/")[-1]
+        if not candidate:
+            return False
+
+        hidden_models = {
+            model.strip().split("/")[-1]
+            for model in settings.HIDDEN_MODELS
+            if isinstance(model, str) and model.strip()
+        }
+        if candidate in hidden_models:
+            return True
+
+        resolved_model, _ = split_model_name(candidate)
+        return resolved_model in hidden_models
+
+    @staticmethod
     def _is_model_allowed(
-        model_id: str, apply_free_tier_filter: bool = True
+        model_id: str,
+        apply_free_tier_filter: bool = True,
+        apply_hidden_filter: bool = True,
     ) -> bool:
-        if not model_id or model_id in settings.FILTERED_MODELS:
+        if not model_id:
+            return False
+        candidate = model_id.strip().split("/")[-1]
+        resolved_model, _ = split_model_name(candidate)
+        resolved_model = resolved_model.split("/")[-1]
+        filtered_models = {
+            model.strip().split("/")[-1]
+            for model in settings.FILTERED_MODELS
+            if isinstance(model, str) and model.strip()
+        }
+        if candidate in filtered_models or resolved_model in filtered_models:
+            return False
+        if apply_hidden_filter and ModelService.is_model_hidden(model_id):
             return False
         if (
             not apply_free_tier_filter
             or not settings.FREE_TIER_MODEL_FILTER_ENABLED
         ):
             return True
-        return model_id in settings.FREE_TIER_MODELS
+        free_tier_models = {
+            model.strip().split("/")[-1]
+            for model in settings.FREE_TIER_MODELS
+            if isinstance(model, str) and model.strip()
+        }
+        return resolved_model in free_tier_models
 
     async def get_gemini_models(
         self,
         api_key: str,
         base_url: str = settings.BASE_URL,
         apply_free_tier_filter: bool = True,
+        apply_hidden_filter: bool = True,
     ) -> Optional[Dict[str, Any]]:
         api_client = GeminiApiClient(base_url=base_url)
         gemini_models = await api_client.get_models(api_key)
@@ -45,7 +86,9 @@ class ModelService:
             filtered_models_list = []
             for model in gemini_models.get("models", []):
                 model_id = self._model_id(model)
-                if self._is_model_allowed(model_id, apply_free_tier_filter):
+                if self._is_model_allowed(
+                    model_id, apply_free_tier_filter, apply_hidden_filter
+                ):
                     filtered_models_list.append(model)
                 else:
                     logger.debug(f"Filtered out unavailable model: {model_id}")
@@ -57,30 +100,43 @@ class ModelService:
             return None
 
     async def get_gemini_openai_models(
-        self, api_key: str, apply_free_tier_filter: bool = True
+        self,
+        api_key: str,
+        apply_free_tier_filter: bool = True,
+        apply_hidden_filter: bool = True,
+        include_visibility_metadata: bool = False,
     ) -> Optional[Dict[str, Any]]:
         """获取 Gemini 模型并转换为 OpenAI 格式"""
         gemini_models = await self.get_gemini_models(
-            api_key, apply_free_tier_filter=apply_free_tier_filter
+            api_key,
+            apply_free_tier_filter=apply_free_tier_filter,
+            apply_hidden_filter=apply_hidden_filter,
         )
         if gemini_models is None:
             return None
 
         return await self.convert_to_openai_models_format(
-            gemini_models, apply_free_tier_filter=apply_free_tier_filter
+            gemini_models,
+            apply_free_tier_filter=apply_free_tier_filter,
+            apply_hidden_filter=apply_hidden_filter,
+            include_visibility_metadata=include_visibility_metadata,
         )
 
     async def convert_to_openai_models_format(
         self,
         gemini_models: Dict[str, Any],
         apply_free_tier_filter: bool = True,
+        apply_hidden_filter: bool = True,
+        include_visibility_metadata: bool = False,
     ) -> Dict[str, Any]:
         openai_format = {"object": "list", "data": [], "success": True}
         created = int(datetime.now(timezone.utc).timestamp())
 
         for model in gemini_models.get("models", []):
             model_id = self._model_id(model)
-            if not self._is_model_allowed(model_id, apply_free_tier_filter):
+            if not self._is_model_allowed(
+                model_id, apply_free_tier_filter, apply_hidden_filter
+            ):
                 continue
             openai_model = {
                 "id": model_id,
@@ -91,35 +147,71 @@ class ModelService:
                 "root": model["name"],
                 "parent": None,
             }
+            if include_visibility_metadata:
+                openai_model["enabled"] = not self.is_model_hidden(model_id)
+                openai_model["is_derived"] = False
             openai_format["data"].append(openai_model)
 
             if model_id in settings.SEARCH_MODELS:
                 search_model = openai_model.copy()
                 search_model["id"] = f"{model_id}-search"
-                openai_format["data"].append(search_model)
+                if include_visibility_metadata:
+                    search_model["enabled"] = not self.is_model_hidden(
+                        search_model["id"]
+                    )
+                    search_model["is_derived"] = True
+                if include_visibility_metadata or not self.is_model_hidden(
+                    search_model["id"]
+                ):
+                    openai_format["data"].append(search_model)
             if model_id in settings.IMAGE_MODELS:
                 image_model = openai_model.copy()
                 image_model["id"] = f"{model_id}-image"
-                openai_format["data"].append(image_model)
+                if include_visibility_metadata:
+                    image_model["enabled"] = not self.is_model_hidden(
+                        image_model["id"]
+                    )
+                    image_model["is_derived"] = True
+                if include_visibility_metadata or not self.is_model_hidden(
+                    image_model["id"]
+                ):
+                    openai_format["data"].append(image_model)
             if model_id in settings.THINKING_MODELS:
                 non_thinking_model = openai_model.copy()
                 non_thinking_model["id"] = f"{model_id}-non-thinking"
-                openai_format["data"].append(non_thinking_model)
+                if include_visibility_metadata:
+                    non_thinking_model["enabled"] = not self.is_model_hidden(
+                        non_thinking_model["id"]
+                    )
+                    non_thinking_model["is_derived"] = True
+                if include_visibility_metadata or not self.is_model_hidden(
+                    non_thinking_model["id"]
+                ):
+                    openai_format["data"].append(non_thinking_model)
 
         if settings.CREATE_IMAGE_MODEL and self._is_model_allowed(
-            settings.CREATE_IMAGE_MODEL, apply_free_tier_filter
+            settings.CREATE_IMAGE_MODEL,
+            apply_free_tier_filter,
+            apply_hidden_filter,
         ):
-            openai_format["data"].append(
-                {
-                    "id": f"{settings.CREATE_IMAGE_MODEL}-chat",
-                    "object": "model",
-                    "created": created,
-                    "owned_by": "google",
-                    "permission": [],
-                    "root": f"models/{settings.CREATE_IMAGE_MODEL}",
-                    "parent": None,
-                }
-            )
+            image_chat_model = {
+                "id": f"{settings.CREATE_IMAGE_MODEL}-chat",
+                "object": "model",
+                "created": created,
+                "owned_by": "google",
+                "permission": [],
+                "root": f"models/{settings.CREATE_IMAGE_MODEL}",
+                "parent": None,
+            }
+            if include_visibility_metadata:
+                image_chat_model["enabled"] = not self.is_model_hidden(
+                    image_chat_model["id"]
+                )
+                image_chat_model["is_derived"] = True
+            if include_visibility_metadata or not self.is_model_hidden(
+                image_chat_model["id"]
+            ):
+                openai_format["data"].append(image_chat_model)
         return openai_format
 
     def filter_openai_models(
@@ -134,6 +226,7 @@ class ModelService:
             if self._is_model_allowed(
                 self._model_id({"name": model.get("id", "")}),
                 apply_free_tier_filter,
+                True,
             )
         ]
         return filtered
@@ -147,7 +240,9 @@ class ModelService:
         model = model.strip()
         resolved_model, suffixes = split_model_name(model)
         resolved_model = resolved_model.split("/")[-1]
-        if not self._is_model_allowed(resolved_model, apply_free_tier_filter):
+        if not self._is_model_allowed(
+            resolved_model, apply_free_tier_filter, True
+        ) or self.is_model_hidden(model):
             return False
         if "search" in suffixes and resolved_model not in settings.SEARCH_MODELS:
             return False
@@ -157,5 +252,7 @@ class ModelService:
             "non-thinking" in suffixes
             and resolved_model not in settings.THINKING_MODELS
         ):
+            return False
+        if "chat" in suffixes and resolved_model != settings.CREATE_IMAGE_MODEL:
             return False
         return bool(resolved_model)

@@ -68,6 +68,15 @@ const cancelModelHelperBtn = document.getElementById("cancelModelHelperBtn");
 
 let cachedModelsList = null;
 let currentModelHelperTarget = null; // { type: 'input'/'array', target: elementOrIdOrKey }
+let hiddenModelIds = new Set();
+
+const modelVisibilitySearchInput = document.getElementById(
+  "modelVisibilitySearchInput"
+);
+const modelVisibilityList = document.getElementById("modelVisibilityList");
+const modelVisibilitySummary = document.getElementById(
+  "modelVisibilitySummary"
+);
 
 // Modal Control Functions
 function openModal(modalElement) {
@@ -537,6 +546,35 @@ document.addEventListener("DOMContentLoaded", function () {
     );
   }
 
+  if (modelVisibilitySearchInput) {
+    modelVisibilitySearchInput.addEventListener("input", () => {
+      renderModelVisibilityModels();
+    });
+  }
+
+  const refreshModelVisibilityBtn = document.getElementById(
+    "refreshModelVisibilityBtn"
+  );
+  if (refreshModelVisibilityBtn) {
+    refreshModelVisibilityBtn.addEventListener("click", () =>
+      loadModelVisibilityModels(true)
+    );
+  }
+
+  const showAllModelsBtn = document.getElementById("showAllModelsBtn");
+  if (showAllModelsBtn) {
+    showAllModelsBtn.addEventListener("click", () =>
+      setVisibleModelSelection(true)
+    );
+  }
+
+  const hideAllModelsBtn = document.getElementById("hideAllModelsBtn");
+  if (hideAllModelsBtn) {
+    hideAllModelsBtn.addEventListener("click", () =>
+      setVisibleModelSelection(false)
+    );
+  }
+
   // Add event listeners to all model helper trigger buttons
   const modelHelperTriggerBtns = document.querySelectorAll(
     ".model-helper-trigger-btn"
@@ -739,18 +777,8 @@ async function initConfig() {
     ) {
       config.FILTERED_MODELS = ["gemini-1.0-pro-latest"];
     }
-    if (!config.FREE_TIER_MODELS || !Array.isArray(config.FREE_TIER_MODELS)) {
-      config.FREE_TIER_MODELS = [
-        "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-flash-latest",
-        "gemini-flash-lite-latest",
-        "gemini-embedding-001",
-        "gemini-embedding-2",
-      ];
-    }
-    if (typeof config.FREE_TIER_MODEL_FILTER_ENABLED === "undefined") {
-      config.FREE_TIER_MODEL_FILTER_ENABLED = false;
+    if (!config.HIDDEN_MODELS || !Array.isArray(config.HIDDEN_MODELS)) {
+      config.HIDDEN_MODELS = [];
     }
     // --- 新增：处理 VERTEX_API_KEYS 默认值 ---
     if (!config.VERTEX_API_KEYS || !Array.isArray(config.VERTEX_API_KEYS)) {
@@ -841,6 +869,7 @@ async function initConfig() {
     }
 
     showNotification("配置加载成功", "success");
+    loadModelVisibilityModels();
   } catch (error) {
     console.error("加载配置失败:", error);
     showNotification("加载配置失败: " + error.message, "error");
@@ -852,15 +881,7 @@ async function initConfig() {
       IMAGE_MODELS: ["gemini-1.5-pro-latest"],
       SEARCH_MODELS: ["gemini-1.5-flash-latest"],
       FILTERED_MODELS: ["gemini-1.0-pro-latest"],
-      FREE_TIER_MODELS: [
-        "gemini-2.5-flash",
-        "gemini-2.5-flash-lite",
-        "gemini-flash-latest",
-        "gemini-flash-lite-latest",
-        "gemini-embedding-001",
-        "gemini-embedding-2",
-      ],
-      FREE_TIER_MODEL_FILTER_ENABLED: false,
+      HIDDEN_MODELS: [],
       UPLOAD_PROVIDER: "smms",
       PROXIES: [],
       VERTEX_API_KEYS: [], // 确保默认值存在
@@ -893,6 +914,13 @@ async function initConfig() {
  */
 function populateForm(config) {
   const modelIdMap = {}; // modelName -> modelId
+  hiddenModelIds = new Set(
+    Array.isArray(config.HIDDEN_MODELS)
+      ? config.HIDDEN_MODELS.filter(
+          (modelId) => typeof modelId === "string" && modelId.trim()
+        )
+      : []
+  );
 
   // 1. Clear existing dynamic content first
   const arrayContainers = document.querySelectorAll(".array-container");
@@ -1949,7 +1977,9 @@ function collectFormData() {
 
   const checkboxes = document.querySelectorAll('input[type="checkbox"]');
   checkboxes.forEach((checkbox) => {
-    formData[checkbox.name] = checkbox.checked;
+    if (checkbox.name) {
+      formData[checkbox.name] = checkbox.checked;
+    }
   });
 
   const arrayContainers = document.querySelectorAll(".array-container");
@@ -1999,6 +2029,8 @@ function collectFormData() {
       }
     });
   }
+
+  formData.HIDDEN_MODELS = Array.from(hiddenModelIds).sort();
 
   const customHeadersContainer = document.getElementById(
     "CUSTOM_HEADERS_container"
@@ -2419,8 +2451,8 @@ function addSafetySettingItem(category = "", threshold = "") {
 }
 
 // --- Model Helper Functions ---
-async function fetchModels() {
-  if (cachedModelsList) {
+async function fetchModels(forceRefresh = false) {
+  if (cachedModelsList && !forceRefresh) {
     return cachedModelsList;
   }
   try {
@@ -2438,6 +2470,7 @@ async function fetchModels() {
       Array.isArray(responseData.data)
     ) {
       cachedModelsList = responseData.data; // Use responseData.data
+      renderModelVisibilityModels();
       showNotification("模型列表加载成功", "success");
       return cachedModelsList;
     } else {
@@ -2450,6 +2483,177 @@ async function fetchModels() {
     cachedModelsList = []; // Avoid repeated fetches on error for this session, or set to null to retry
     return [];
   }
+}
+
+function getModelBaseId(modelId) {
+  return modelId.replace(/-(search|image|non-thinking|chat)$/, "");
+}
+
+function renderModelVisibilityModels() {
+  if (!modelVisibilityList) return;
+  if (!cachedModelsList) {
+    modelVisibilityList.innerHTML =
+      '<p class="text-gray-500 text-sm p-4">正在加载模型列表...</p>';
+    return;
+  }
+
+  const searchTerm = modelVisibilitySearchInput
+    ? modelVisibilitySearchInput.value.trim().toLowerCase()
+    : "";
+  const filteredModels = cachedModelsList.filter(
+    (model) =>
+      typeof model.id === "string" &&
+      model.id.toLowerCase().includes(searchTerm)
+  );
+
+  modelVisibilityList.innerHTML = "";
+
+  if (filteredModels.length === 0) {
+    modelVisibilityList.innerHTML =
+      '<p class="text-gray-500 text-sm p-4">未找到匹配的模型。</p>';
+    updateModelVisibilitySummary();
+    return;
+  }
+
+  filteredModels.forEach((model) => {
+    const isDerived = Boolean(model.is_derived);
+    const baseId = isDerived ? getModelBaseId(model.id) : model.id;
+    const baseHidden = isDerived && hiddenModelIds.has(baseId);
+    const explicitlyHidden = hiddenModelIds.has(model.id);
+    const checked = !explicitlyHidden && !baseHidden;
+
+    const row = document.createElement("label");
+    row.className =
+      "model-visibility-row flex items-center gap-3 px-4 py-3 hover:bg-blue-50 cursor-pointer";
+    row.dataset.modelId = model.id;
+    row.dataset.baseId = baseId;
+    row.dataset.derived = isDerived ? "true" : "false";
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.className = "model-visibility-checkbox h-4 w-4";
+    checkbox.checked = checked;
+    checkbox.disabled = baseHidden;
+    checkbox.dataset.modelId = model.id;
+    checkbox.dataset.baseId = baseId;
+    checkbox.dataset.derived = isDerived ? "true" : "false";
+    checkbox.dataset.autoHidden =
+      baseHidden && !explicitlyHidden ? "true" : "false";
+    checkbox.setAttribute("aria-label", `显示模型 ${model.id}`);
+    checkbox.addEventListener("change", handleModelVisibilityChange);
+
+    const content = document.createElement("span");
+    content.className = isDerived
+      ? "flex-grow min-w-0 pl-4"
+      : "flex-grow min-w-0";
+
+    const modelName = document.createElement("span");
+    modelName.className = isDerived
+      ? "block font-mono text-sm text-gray-600 truncate"
+      : "block font-mono text-sm font-semibold text-gray-800 truncate";
+    modelName.textContent = model.id;
+
+    content.appendChild(modelName);
+    if (isDerived) {
+      const badge = document.createElement("span");
+      badge.className =
+        "inline-block mt-1 px-2 py-0.5 rounded bg-gray-100 text-xs text-gray-500";
+      badge.textContent = "衍生模型";
+      content.appendChild(badge);
+    }
+
+    row.appendChild(content);
+    row.appendChild(checkbox);
+    modelVisibilityList.appendChild(row);
+  });
+
+  updateModelVisibilitySummary();
+}
+
+function handleModelVisibilityChange(event) {
+  const checkbox = event.currentTarget;
+  const modelId = checkbox.dataset.modelId;
+  const isDerived = checkbox.dataset.derived === "true";
+
+  if (checkbox.checked) {
+    hiddenModelIds.delete(modelId);
+  } else {
+    hiddenModelIds.add(modelId);
+  }
+  checkbox.dataset.autoHidden = "false";
+
+  if (!isDerived && !checkbox.checked) {
+    document
+      .querySelectorAll(
+        `.model-visibility-checkbox[data-base-id="${CSS.escape(modelId)}"][data-derived="true"]`
+      )
+      .forEach((derivedCheckbox) => {
+        const explicitlyHidden = hiddenModelIds.has(
+          derivedCheckbox.dataset.modelId
+        );
+        derivedCheckbox.checked = false;
+        derivedCheckbox.disabled = true;
+        derivedCheckbox.dataset.autoHidden = explicitlyHidden ? "false" : "true";
+      });
+  } else if (!isDerived && checkbox.checked) {
+    document
+      .querySelectorAll(
+        `.model-visibility-checkbox[data-base-id="${CSS.escape(modelId)}"][data-derived="true"]`
+      )
+      .forEach((derivedCheckbox) => {
+        derivedCheckbox.disabled = false;
+        derivedCheckbox.checked = !hiddenModelIds.has(
+          derivedCheckbox.dataset.modelId
+        );
+        derivedCheckbox.dataset.autoHidden = "false";
+      });
+  }
+
+  updateModelVisibilitySummary();
+}
+
+function updateModelVisibilitySummary() {
+  if (!modelVisibilitySummary) return;
+  if (!cachedModelsList) {
+    modelVisibilitySummary.textContent = "尚未加载";
+    return;
+  }
+
+  const hiddenCount = cachedModelsList.filter((model) => {
+    if (hiddenModelIds.has(model.id)) return true;
+    return (
+      Boolean(model.is_derived) &&
+      hiddenModelIds.has(getModelBaseId(model.id))
+    );
+  }).length;
+  const visibleCount = cachedModelsList.length - hiddenCount;
+  modelVisibilitySummary.textContent = `可见 ${visibleCount} / 共 ${cachedModelsList.length}`;
+}
+
+function setVisibleModelSelection(visible) {
+  if (!cachedModelsList) return;
+
+  cachedModelsList.forEach((model) => {
+    if (visible) {
+      hiddenModelIds.delete(model.id);
+    } else {
+      hiddenModelIds.add(model.id);
+    }
+  });
+
+  renderModelVisibilityModels();
+}
+
+async function loadModelVisibilityModels(forceRefresh = false) {
+  if (!modelVisibilityList) return;
+  if (modelVisibilitySummary) {
+    modelVisibilitySummary.textContent = "加载中...";
+  }
+  if (forceRefresh || !cachedModelsList) {
+    modelVisibilityList.innerHTML =
+      '<p class="text-gray-500 text-sm p-4">正在加载模型列表...</p>';
+  }
+  await fetchModels(forceRefresh);
 }
 
 function renderModelsInModal() {

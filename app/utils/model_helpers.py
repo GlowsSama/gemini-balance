@@ -1,7 +1,7 @@
 from app.config.config import settings
 
 
-MODEL_PROXY_SUFFIXES = ("-search", "-image", "-non-thinking")
+MODEL_PROXY_SUFFIXES = ("-search", "-image", "-non-thinking", "-chat")
 
 
 def split_model_name(model: str) -> tuple[str, set[str]]:

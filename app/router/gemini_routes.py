@@ -94,8 +94,12 @@ async def list_models(
                     f"Base model '{base_name}' not found for derived model '{suffix}'."
                 )
                 return
+            derived_model_id = f"{base_name}{suffix}"
+            if model_service.is_model_hidden(derived_model_id):
+                logger.debug(f"Skipping hidden derived model: {derived_model_id}")
+                return
             item = deepcopy(model)
-            item["name"] = f"models/{base_name}{suffix}"
+            item["name"] = f"models/{derived_model_id}"
             display_name = f'{item.get("displayName", base_name)}{display_suffix}'
             item["displayName"] = display_name
             item["description"] = display_name

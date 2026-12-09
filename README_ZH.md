@@ -11,8 +11,8 @@
 
 > **维护分支说明**：本仓库基于
 > [snailyp/gemini-balance](https://github.com/snailyp/gemini-balance) 继续维护，
-> 不是原作者仓库。`3.0.2` 主要更新 Gemini 兼容性、管理接口鉴权、重试策略、
-> 依赖版本和部署方式。
+> 不是原作者仓库。`3.0.3` 主要更新 PostgreSQL 可选部署、模型可见性管理、
+> Gemini 兼容性、管理接口鉴权和重试策略。
 >
 > **许可证**：项目继续采用 [CC BY-NC 4.0](LICENSE) 协议。禁止商业使用、
 > 商业倒卖、付费 API 托管及其他直接或间接盈利行为。分发或修改时必须保留
@@ -60,7 +60,8 @@ app/
 *   **管理接口鉴权**: 配置、Key 管理、定时任务、统计和错误日志接口统一要求 `AUTH_TOKEN`。
 *   **Gemini 兼容性**: 上游请求改用 `x-goog-api-key`，允许未知字段透传，并保留 Gemini 原生 JSON/SSE 响应。
 *   **Responses API**: 提供 `/v1/responses` 和 `/openai/v1/responses` 兼容接口，支持文本、函数调用、结构化 JSON 和 SSE 流式事件。
-*   **免费层模型过滤**: 可选用白名单限制模型列表和请求校验。Gemini 的 `models.list` 不返回账户层级或 `0/0` 配额，因此项目采用显式白名单，不猜测配额。
+*   **模型可见性面板**: 管理后台支持搜索、逐项勾选和批量显示/隐藏模型；隐藏后不会出现在下发列表，也不能被请求。
+*   **可选 PostgreSQL**: 默认仍使用 SQLite；需要集中部署时可通过 PostgreSQL overlay 启动，无需修改基础 Compose 文件。
 *   **安全重试**: 支持 `Retry-After`，对 `429`、`5xx` 和网络错误使用临时冷却；流式响应开始后不会切换 Key 重放。
 *   **模型别名**: 支持 `MODEL_ALIASES`，并可组合 `-search`、`-image`、`-non-thinking` 后缀，例如 `fast-search-image-non-thinking`。
 *   **可视化配置即时生效**: 通过管理后台修改配置后，无需重启服务即可生效。
@@ -111,6 +112,13 @@ app/
     docker-compose up -d
     ```
     该命令会以后台模式启动 `gemini-balance`，SQLite 数据保存在命名卷中。
+
+    可选启用 PostgreSQL：
+    ```bash
+    docker compose -f docker-compose.yml -f docker-compose.postgres.yml up -d
+    ```
+    使用前在 `.env` 中设置 `PGSQL_USER`、`PGSQL_PASSWORD` 和
+    `PGSQL_DATABASE`。PostgreSQL 数据保存在独立命名卷中。
 
 ### 方式二：使用 Docker 命令
 
@@ -198,7 +206,7 @@ Responses API 当前是无状态实现。`previous_response_id` 会返回 HTTP 4
 | 配置项 | 说明 | 默认值 |
 | :--- | :--- | :--- |
 | **数据库配置** | | |
-| `DATABASE_TYPE` | 数据库类型: `mysql` 或 `sqlite` | `sqlite` |
+| `DATABASE_TYPE` | 数据库类型: `sqlite`、`mysql` 或 `postgresql` | `sqlite` |
 | `SQLITE_DATABASE` | 当使用 `sqlite` 时必填，SQLite 数据库文件路径 | `default_db` |
 | `MYSQL_HOST` | 当使用 `mysql` 时必填，MySQL 数据库主机地址 | `localhost` |
 | `MYSQL_SOCKET` | 可选，MySQL 数据库 socket 地址 | `/var/run/mysqld/mysqld.sock` |
@@ -206,6 +214,12 @@ Responses API 当前是无状态实现。`previous_response_id` 会返回 HTTP 4
 | `MYSQL_USER` | 当使用 `mysql` 时必填，MySQL 数据库用户名 | `your_db_user` |
 | `MYSQL_PASSWORD` | 当使用 `mysql` 时必填，MySQL 数据库密码 | `your_db_password` |
 | `MYSQL_DATABASE` | 当使用 `mysql` 时必填，MySQL 数据库名称 | `defaultdb` |
+| `PGSQL_HOST` | 当使用 `postgresql` 时必填，PostgreSQL 主机地址 | `localhost` |
+| `PGSQL_PORT` | 当使用 `postgresql` 时必填，PostgreSQL 端口 | `5432` |
+| `PGSQL_USER` | 当使用 `postgresql` 时必填，PostgreSQL 用户名 | `gemini_balance` |
+| `PGSQL_PASSWORD` | 当使用 `postgresql` 时必填，PostgreSQL 密码 | `change_me` |
+| `PGSQL_DATABASE` | 当使用 `postgresql` 时必填，PostgreSQL 数据库名 | `gemini_balance` |
+| `PGSQL_SSL_MODE` | PostgreSQL SSL 模式 | 空或 `disable` |
 | **API 相关配置** | | |
 | `API_KEYS` | **必填**, Gemini API 密钥列表，用于负载均衡 | `[]` |
 | `ALLOWED_TOKENS` | **必填**, 允许访问的 Token 列表 | `[]` |
@@ -217,8 +231,9 @@ Responses API 当前是无状态实现。`previous_response_id` 会返回 HTTP 4
 | `IMAGE_MODELS` | 支持绘图功能的模型列表 | `["gemini-2.0-flash-exp", "gemini-2.5-flash-image-preview"]` |
 | `SEARCH_MODELS` | 支持搜索功能的模型列表 | `["gemini-2.5-flash","gemini-2.5-pro"]` |
 | `FILTERED_MODELS` | 被禁用的模型列表 | `[]` |
-| `FREE_TIER_MODEL_FILTER_ENABLED` | 启用后仅允许白名单模型出现在列表和请求校验中 | `false` |
-| `FREE_TIER_MODELS` | 免费层过滤白名单；默认不包含 `gemini-2.5-pro` | `["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-flash-lite-latest", "gemini-embedding-001", "gemini-embedding-2"]` |
+| `HIDDEN_MODELS` | 从模型列表和请求中隐藏的模型，可在管理后台维护 | `[]` |
+| `FREE_TIER_MODEL_FILTER_ENABLED` | 旧版免费层白名单开关，示例配置中已注释 | `false` |
+| `FREE_TIER_MODELS` | 旧版免费层白名单，示例配置中已注释 | 兼容保留 |
 | `TOOLS_CODE_EXECUTION_ENABLED` | 是否启用代码执行工具 | `false` |
 | `SHOW_SEARCH_LINK` | 是否在响应中显示搜索结果链接 | `true` |
 | `SHOW_THINKING_PROCESS` | 是否显示模型思考过程 | `true` |
