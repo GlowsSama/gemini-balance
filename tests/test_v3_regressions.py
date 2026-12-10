@@ -236,6 +236,40 @@ class TestConfigPersistence(unittest.TestCase):
             ["new-key"], settings.VERTEX_API_KEYS
         )
 
+    def test_config_updates_use_database_safe_naive_timestamps(self):
+        class FakeTransaction:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, exc_type, exc, traceback):
+                return False
+
+        fixed_now = datetime(2026, 12, 10, 6, 30)
+        execute = AsyncMock()
+        with (
+            patch.object(settings, "MAX_RETRIES", 3),
+            patch(
+                "app.service.config.config_service.get_all_settings",
+                new=AsyncMock(return_value=[]),
+            ),
+            patch.object(database, "transaction", return_value=FakeTransaction()),
+            patch.object(database, "execute", new=execute),
+            patch(
+                "app.service.config.config_service.utc_now_naive",
+                return_value=fixed_now,
+            ) as now,
+            patch.object(
+                ConfigService,
+                "get_config",
+                new=AsyncMock(return_value={}),
+            ),
+        ):
+            asyncio.run(ConfigService.update_config({"MAX_RETRIES": 4}))
+
+        now.assert_called_once_with()
+        query = execute.await_args.kwargs["query"]
+        self.assertIn(fixed_now, query.compile().params.values())
+
     def test_unknown_config_fields_are_rejected_without_side_effects(self):
         get_settings = AsyncMock(return_value=[])
         with (

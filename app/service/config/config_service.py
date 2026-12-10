@@ -2,7 +2,6 @@
 配置服务模块
 """
 
-import datetime
 import json
 from typing import Any, Dict, List
 
@@ -17,6 +16,7 @@ from app.config.config import (
     settings,
 )
 from app.database.connection import database
+from app.database.datetime_utils import utc_now_naive
 from app.database.models import Settings
 from app.database.services import get_all_settings
 from app.database.startup_config import (
@@ -121,7 +121,7 @@ class ConfigService:
 
         settings_to_update: List[Dict[str, Any]] = []
         settings_to_insert: List[Dict[str, Any]] = []
-        now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
+        now = utc_now_naive()
 
         # 准备要更新或插入的数据
         for key in normalized_config:

@@ -2,6 +2,21 @@
 
 All notable changes to this maintained fork are documented in this file.
 
+## [3.0.10] - 2026-12-10
+
+### Fixed
+
+- Store UTC-naive timestamps in database `TIMESTAMP` columns so PostgreSQL
+  writes work correctly with `asyncpg`.
+- Normalize timestamps for startup setting synchronization, configuration
+  saves, error logs, request logs, and Files API records.
+- Keep timestamp filtering and expiration checks consistent with the database
+  representation.
+
+### Verification
+
+- Full test suite: 133 tests passed.
+
 ## [3.0.9] - 2026-12-10
 
 ### Fixed

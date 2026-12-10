@@ -35,6 +35,7 @@ from app.core.constants import (
     MAX_RETRIES,
 )
 from app.log.logger import Logger
+from app.database.datetime_utils import utc_now_naive
 from app.database.startup_config import (
     DATABASE_SETTING_FIELDS,
     load_database_config,
@@ -688,7 +689,7 @@ async def sync_initial_settings():
         final_memory_settings = settings.model_dump()
         settings_to_update: List[Dict[str, Any]] = []
         settings_to_insert: List[Dict[str, Any]] = []
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = utc_now_naive()
 
         existing_db_keys = set(db_settings_map.keys())
 

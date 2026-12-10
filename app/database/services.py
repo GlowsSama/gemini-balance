@@ -4,12 +4,13 @@
 
 import asyncio
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Union
 
 from sqlalchemy import asc, delete, desc, func, insert, select, update
 
 from app.database.connection import database
+from app.database.datetime_utils import as_utc_naive, utc_now_naive
 from app.database.models import ErrorLog, FileRecord, FileState, RequestLog, Settings
 from app.log.logger import get_database_logger
 from app.utils.helpers import redact_key_for_logging
@@ -78,7 +79,7 @@ async def update_setting(
                 .values(
                     value=value,
                     description=description if description else setting["description"],
-                    updated_at=datetime.now(),
+                    updated_at=utc_now_naive(),
                 )
             )
             await database.execute(query)
@@ -90,8 +91,8 @@ async def update_setting(
                 key=key,
                 value=value,
                 description=description,
-                created_at=datetime.now(),
-                updated_at=datetime.now(),
+                created_at=utc_now_naive(),
+                updated_at=utc_now_naive(),
             )
             await database.execute(query)
             logger.info(f"Inserted setting: {key}")
@@ -145,7 +146,7 @@ async def add_error_log(
             model_name=model_name,
             error_code=error_code,
             request_msg=request_msg_json,
-            request_time=(request_datetime if request_datetime else datetime.now()),
+            request_time=as_utc_naive(request_datetime) or utc_now_naive(),
         )
         await database.execute(query)
         logger.info(f"Added error log for key: {redact_key_for_logging(gemini_key)}")
@@ -202,9 +203,11 @@ async def get_error_logs(
                 | (ErrorLog.error_log.ilike(f"%{error_search}%"))
             )
         if start_date:
-            query = query.where(ErrorLog.request_time >= start_date)
+            query = query.where(
+                ErrorLog.request_time >= as_utc_naive(start_date)
+            )
         if end_date:
-            query = query.where(ErrorLog.request_time < end_date)
+            query = query.where(ErrorLog.request_time < as_utc_naive(end_date))
         if error_code_search:
             try:
                 error_code_int = int(error_code_search)
@@ -260,9 +263,11 @@ async def get_error_logs_count(
                 | (ErrorLog.error_log.ilike(f"%{error_search}%"))
             )
         if start_date:
-            query = query.where(ErrorLog.request_time >= start_date)
+            query = query.where(
+                ErrorLog.request_time >= as_utc_naive(start_date)
+            )
         if end_date:
-            query = query.where(ErrorLog.request_time < end_date)
+            query = query.where(ErrorLog.request_time < as_utc_naive(end_date))
         if error_code_search:
             try:
                 error_code_int = int(error_code_search)
@@ -334,6 +339,7 @@ async def find_error_log_by_info(
         Optional[Dict[str, Any]]: 最匹配的一条错误日志的完整详情（字段与 get_error_log_details 一致），若未找到则返回 None。
     """
     try:
+        timestamp = as_utc_naive(timestamp)
         start_time = timestamp - timedelta(seconds=window_seconds)
         end_time = timestamp + timedelta(seconds=window_seconds)
 
@@ -521,7 +527,7 @@ async def add_request_log(
         bool: 是否添加成功
     """
     try:
-        log_time = request_time if request_time else datetime.now()
+        log_time = as_utc_naive(request_time) or utc_now_naive()
 
         query = insert(RequestLog).values(
             request_time=log_time,
@@ -584,9 +590,9 @@ async def create_file_record(
             size_bytes=size_bytes,
             sha256_hash=sha256_hash,
             state=state,
-            create_time=create_time,
-            update_time=update_time,
-            expiration_time=expiration_time,
+            create_time=as_utc_naive(create_time),
+            update_time=as_utc_naive(update_time),
+            expiration_time=as_utc_naive(expiration_time),
             uri=uri,
             api_key=api_key,
             upload_url=upload_url,
@@ -647,9 +653,9 @@ async def update_file_record_state(
     try:
         values = {"state": state}
         if update_time:
-            values["update_time"] = update_time
+            values["update_time"] = as_utc_naive(update_time)
         if upload_completed:
-            values["upload_completed"] = upload_completed
+            values["upload_completed"] = as_utc_naive(upload_completed)
         if sha256_hash:
             values["sha256_hash"] = sha256_hash
 
@@ -690,7 +696,7 @@ async def list_file_records(
             f"list_file_records called with page_size={page_size}, page_token={page_token}"
         )
         query = select(FileRecord).where(
-            FileRecord.expiration_time > datetime.now(timezone.utc)
+            FileRecord.expiration_time > utc_now_naive()
         )
 
         if user_token:
@@ -771,7 +777,7 @@ async def delete_expired_file_records() -> List[Dict[str, Any]]:
     try:
         # 先获取要删除的记录
         query = select(FileRecord).where(
-            FileRecord.expiration_time <= datetime.now(timezone.utc)
+            FileRecord.expiration_time <= utc_now_naive()
         )
         expired_records = await database.fetch_all(query)
 
@@ -780,7 +786,7 @@ async def delete_expired_file_records() -> List[Dict[str, Any]]:
 
         # 执行删除
         delete_query = delete(FileRecord).where(
-            FileRecord.expiration_time <= datetime.now(timezone.utc)
+            FileRecord.expiration_time <= utc_now_naive()
         )
         await database.execute(delete_query)
 
@@ -804,7 +810,7 @@ async def get_file_api_key(name: str) -> Optional[str]:
     try:
         query = select(FileRecord.api_key).where(
             (FileRecord.name == name)
-            & (FileRecord.expiration_time > datetime.now(timezone.utc))
+            & (FileRecord.expiration_time > utc_now_naive())
         )
         result = await database.fetch_one(query)
         return result["api_key"] if result else None
