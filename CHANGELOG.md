@@ -2,6 +2,20 @@
 
 All notable changes to this maintained fork are documented in this file.
 
+## [3.0.9] - 2026-12-10
+
+### Fixed
+
+- Use driver-specific async connection pool options so PostgreSQL starts with
+  `asyncpg` instead of failing on the unsupported SQLAlchemy `pool_recycle`
+  argument.
+- Keep `pool_recycle` for the MySQL async driver while using
+  `max_inactive_connection_lifetime` for PostgreSQL.
+
+### Verification
+
+- Full test suite: 129 tests passed.
+
 ## [3.0.8] - 2026-12-10
 
 ### Fixed

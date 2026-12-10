@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine, select
 
 from app.config.config import Settings, settings
+from app.database.connection import build_async_pool_options
 from app.database.models import (
     Base,
     ErrorLog,
@@ -125,6 +126,25 @@ class DatabaseConfigTestBase(unittest.TestCase):
 
 
 class TestStartupDatabaseConfig(DatabaseConfigTestBase):
+    def test_async_pool_options_match_database_driver(self):
+        self.assertEqual(build_async_pool_options("sqlite"), {})
+
+        postgres_options = build_async_pool_options("postgresql")
+        self.assertEqual(
+            postgres_options,
+            {
+                "min_size": 5,
+                "max_size": 20,
+                "max_inactive_connection_lifetime": 1800,
+            },
+        )
+        self.assertNotIn("pool_recycle", postgres_options)
+
+        self.assertEqual(
+            build_async_pool_options("mysql"),
+            {"min_size": 5, "max_size": 20, "pool_recycle": 1800},
+        )
+
     def test_startup_config_is_atomic_owner_only_and_round_trips(self):
         config_path = Path(self.temp_dir.name) / "data" / "database.json"
         payload = {
