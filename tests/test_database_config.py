@@ -249,6 +249,28 @@ class TestDatabaseConfigService(DatabaseConfigTestBase):
         self.assertNotIn("super-secret", str(raised.exception))
         self.assertIn("数据库配置保存失败", str(raised.exception))
 
+    def test_save_config_reports_unwritable_data_directory(self):
+        payload = {
+            "DATABASE_TYPE": "postgresql",
+            "PGSQL_HOST": "postgres",
+            "PGSQL_PORT": 5432,
+            "PGSQL_USER": "gemini",
+            "PGSQL_PASSWORD": "super-secret",
+            "PGSQL_DATABASE": "db",
+        }
+        with (
+            patch.object(DatabaseConfigService, "_test_connection_sync"),
+            patch(
+                "app.service.config.database_config_service.save_database_config",
+                side_effect=PermissionError(13, "Permission denied"),
+            ),
+        ):
+            with self.assertRaises(DatabaseMigrationError) as raised:
+                DatabaseConfigService.save_config(payload)
+
+        self.assertIn("/app/data", str(raised.exception))
+        self.assertIn("10001:10001", str(raised.exception))
+
     def test_sqlite_migration_copies_types_and_filters_database_settings(self):
         source_engine = self.source_engine()
         target = Settings(

@@ -154,6 +154,15 @@ container is recreated. To return to environment-based configuration, use
 container. The startup file contains database passwords, is written with
 `0600` permissions, and must not be committed to Git.
 
+The application runs as UID `10001`. When `/app/data` is a host bind mount,
+make sure that directory is writable by that UID:
+
+```bash
+mkdir -p /mnt/user/Docker/gemini-balance/data
+chown -R 10001:10001 /mnt/user/Docker/gemini-balance/data
+chmod 700 /mnt/user/Docker/gemini-balance/data
+```
+
 ### Option 2: Docker Command
 
 1.  **Pull Image**:

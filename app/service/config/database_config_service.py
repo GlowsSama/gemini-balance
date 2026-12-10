@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import errno
 from pathlib import Path
 from typing import Any, Dict, Mapping
 from urllib.parse import quote, quote_plus
@@ -69,6 +70,20 @@ def _safe_error(error: Exception, *configs: Settings) -> str:
             message = message.replace(quote(value, safe=""), "***")
             message = message.replace(quote_plus(value), "***")
     return message
+
+
+def _startup_config_write_error(error: Exception) -> str | None:
+    """Return an actionable message when the data volume is not writable."""
+    if isinstance(error, OSError) and error.errno in {
+        errno.EACCES,
+        errno.EPERM,
+        errno.EROFS,
+    }:
+        return (
+            "数据库配置保存失败：/app/data 不可写。请将宿主机数据目录所有者设为 "
+            "10001:10001，并确认容器用户具有写权限。"
+        )
+    return None
 
 
 def _identity(config: Settings) -> tuple[Any, ...]:
@@ -250,6 +265,9 @@ class DatabaseConfigService:
                 target.DATABASE_TYPE,
                 safe_message,
             )
+            write_error = _startup_config_write_error(exc)
+            if write_error:
+                raise DatabaseMigrationError(write_error) from exc
             raise DatabaseMigrationError(
                 f"数据库配置保存失败: {safe_message}"
             ) from exc
@@ -395,7 +413,7 @@ class DatabaseConfigService:
             )
             try:
                 save_database_config(_startup_payload(target))
-            except Exception:
+            except Exception as save_error:
                 try:
                     await asyncio.to_thread(
                         DatabaseConfigService._drop_target_tables_sync, target
@@ -406,6 +424,9 @@ class DatabaseConfigService:
                         target.DATABASE_TYPE,
                         _safe_error(cleanup_exc, target, settings),
                     )
+                write_error = _startup_config_write_error(save_error)
+                if write_error:
+                    raise DatabaseMigrationError(write_error) from save_error
                 raise
         except DatabaseMigrationError:
             raise

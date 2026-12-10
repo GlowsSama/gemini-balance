@@ -1095,7 +1095,20 @@ async function requestDatabaseConfig(path, options = {}) {
     data = {};
   }
   if (!response.ok) {
-    throw new Error(data.detail || `HTTP ${response.status}`);
+    const detail = data.detail || data.error?.message;
+    if (typeof detail === "string" && detail) {
+      throw new Error(detail);
+    }
+    const validationDetails = data.error?.details;
+    if (Array.isArray(validationDetails)) {
+      const messages = validationDetails
+        .map((item) => item?.msg)
+        .filter((message) => typeof message === "string" && message);
+      if (messages.length) {
+        throw new Error(messages.join("；"));
+      }
+    }
+    throw new Error(`HTTP ${response.status}`);
   }
   return data;
 }

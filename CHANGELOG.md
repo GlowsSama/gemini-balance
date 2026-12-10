@@ -2,6 +2,24 @@
 
 All notable changes to this maintained fork are documented in this file.
 
+## [3.0.8] - 2026-12-10
+
+### Fixed
+
+- Show actionable API error messages in the database configuration panel,
+  including failures returned by the application's unified error format.
+- Explain that `/app/data` must be writable by container UID `10001` when
+  saving a database startup configuration fails due to filesystem permissions.
+
+### Documentation
+
+- Add Unraid-compatible ownership and permission commands for the persistent
+  data bind mount.
+
+### Verification
+
+- Full test suite: 128 tests passed.
+
 ## [3.0.7] - 2026-12-10
 
 ### Added

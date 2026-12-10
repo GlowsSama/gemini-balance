@@ -1944,7 +1944,7 @@ endblock %} {% block head_extra_styles %}
             <div class="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 mb-5 text-sm text-amber-900">
               <p class="font-semibold mb-1">切换数据库不会热生效</p>
               <p>保存后必须重启应用。迁移到新库前请先备份，且目标库必须为空库。</p>
-              <p class="mt-1">容器需要持久化 <code>/app/data</code>，否则启动配置会随容器重建丢失。</p>
+              <p class="mt-1">容器需要持久化 <code>/app/data</code>，并允许 UID 10001 写入，否则启动配置无法保存。</p>
             </div>
 
             <div class="mb-4 rounded-lg bg-slate-100 px-4 py-3 text-sm text-slate-700">

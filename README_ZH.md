@@ -148,6 +148,15 @@ volumes:
 丢失。恢复环境变量配置时，可在同一个面板点击“恢复环境配置”，然后重启容器。
 `data/database.json` 包含数据库密码，文件权限为 `0600`，不要提交到 Git。
 
+容器内应用以 UID `10001` 运行。使用宿主机目录挂载 `/app/data` 时，需要确保
+该目录对 UID `10001` 可写。Unraid 等环境可执行：
+
+```bash
+mkdir -p /mnt/user/Docker/gemini-balance/data
+chown -R 10001:10001 /mnt/user/Docker/gemini-balance/data
+chmod 700 /mnt/user/Docker/gemini-balance/data
+```
+
 ### 方式二：使用 Docker 命令
 
 1.  **拉取镜像**:
