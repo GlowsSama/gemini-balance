@@ -495,8 +495,9 @@ class TestConfigPersistence(unittest.TestCase):
         payload = update_config.await_args.args[0]
         self.assertEqual(payload["API_KEYS"], ["env-key"])
         self.assertEqual(payload["TIME_OUT"], 42)
-        self.assertEqual(payload["SQLITE_DATABASE"], "current.sqlite")
-        self.assertEqual(payload["PGSQL_HOST"], "current-postgres")
+        self.assertNotIn("DATABASE_TYPE", payload)
+        self.assertNotIn("SQLITE_DATABASE", payload)
+        self.assertNotIn("PGSQL_HOST", payload)
 
     def test_reset_refreshes_log_level(self):
         result = {"LOG_LEVEL": "DEBUG"}

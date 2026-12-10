@@ -2,6 +2,7 @@
 配置路由模块
 """
 
+import asyncio
 from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -10,6 +11,11 @@ from pydantic import BaseModel, Field
 from app.core.security import SecurityService
 from app.log.logger import Logger, get_config_routes_logger
 from app.service.config.config_service import ConfigService
+from app.service.config.database_config_service import (
+    DatabaseConfigPayload,
+    DatabaseConfigService,
+    DatabaseMigrationError,
+)
 from app.service.proxy.proxy_check_service import get_proxy_check_service, ProxyCheckResult
 from app.utils.helpers import redact_key_for_logging
 
@@ -26,6 +32,61 @@ logger = get_config_routes_logger()
 @router.get("", response_model=Dict[str, Any])
 async def get_config(request: Request):
     return await ConfigService.get_config()
+
+
+@router.get("/database", response_model=Dict[str, Any])
+async def get_database_config(request: Request):
+    """Return the active deployment database configuration with masked secrets."""
+    return DatabaseConfigService.get_config()
+
+
+@router.post("/database/test", response_model=Dict[str, Any])
+async def test_database_config(
+    database_config: DatabaseConfigPayload, request: Request
+):
+    try:
+        return await DatabaseConfigService.test_connection(database_config)
+    except DatabaseMigrationError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.put("/database", response_model=Dict[str, Any])
+async def save_database_config(
+    database_config: DatabaseConfigPayload, request: Request
+):
+    try:
+        return await asyncio.to_thread(
+            DatabaseConfigService.save_config, database_config
+        )
+    except DatabaseMigrationError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception:
+        logger.error("Failed to save database configuration")
+        raise HTTPException(
+            status_code=400,
+            detail="数据库配置保存失败，请检查连接参数。",
+        )
+
+
+@router.post("/database/migrate", response_model=Dict[str, Any])
+async def migrate_database_config(
+    database_config: DatabaseConfigPayload, request: Request
+):
+    try:
+        return await DatabaseConfigService.migrate(database_config)
+    except DatabaseMigrationError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception:
+        logger.error("Unexpected database migration failure")
+        raise HTTPException(
+            status_code=500,
+            detail="数据库迁移失败，未切换当前连接。",
+        )
+
+
+@router.delete("/database/override", response_model=Dict[str, Any])
+async def reset_database_config(request: Request):
+    return DatabaseConfigService.reset_to_environment()
 
 
 @router.put("", response_model=Dict[str, Any])

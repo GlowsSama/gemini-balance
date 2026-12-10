@@ -115,6 +115,7 @@ function closeModal(modalElement) {
 document.addEventListener("DOMContentLoaded", function () {
   // Initialize configuration
   initConfig();
+  initDatabaseConfig();
 
   // Tab switching
   const tabButtons = document.querySelectorAll(".tab-btn");
@@ -168,6 +169,29 @@ document.addEventListener("DOMContentLoaded", function () {
   const saveBtn = document.getElementById("saveBtn");
   if (saveBtn) {
     saveBtn.addEventListener("click", saveConfig);
+  }
+
+  // Database panel controls. These fields intentionally have no `name`
+  // attribute, so the normal configuration save never submits DB credentials.
+  const databaseType = document.getElementById("databaseType");
+  if (databaseType) {
+    databaseType.addEventListener("change", updateDatabaseProviderFields);
+  }
+  const databaseTestBtn = document.getElementById("databaseTestBtn");
+  if (databaseTestBtn) {
+    databaseTestBtn.addEventListener("click", testDatabaseConfig);
+  }
+  const databaseSaveBtn = document.getElementById("databaseSaveBtn");
+  if (databaseSaveBtn) {
+    databaseSaveBtn.addEventListener("click", saveDatabaseConfig);
+  }
+  const databaseMigrateBtn = document.getElementById("databaseMigrateBtn");
+  if (databaseMigrateBtn) {
+    databaseMigrateBtn.addEventListener("click", migrateDatabaseConfig);
+  }
+  const databaseResetBtn = document.getElementById("databaseResetBtn");
+  if (databaseResetBtn) {
+    databaseResetBtn.addEventListener("click", resetDatabaseConfig);
   }
 
   // Reset button
@@ -917,6 +941,243 @@ async function initConfig() {
       initializeSensitiveFields(); // Call initializeSensitiveFields to handle initial masking
     }
     toggleProviderConfig("smms");
+  }
+}
+
+let databaseConfigState = null;
+
+function setDatabaseStatus(message, type = "info") {
+  const status = document.getElementById("databaseStatus");
+  if (!status) return;
+  status.classList.remove("hidden", "bg-slate-100", "text-slate-700",
+    "bg-emerald-50", "text-emerald-800", "bg-red-50", "text-red-800",
+    "bg-blue-50", "text-blue-800");
+  const styles = {
+    success: ["bg-emerald-50", "text-emerald-800"],
+    error: ["bg-red-50", "text-red-800"],
+    info: ["bg-blue-50", "text-blue-800"],
+  };
+  status.classList.add(...(styles[type] || styles.info));
+  status.textContent = message;
+}
+
+function updateDatabaseProviderFields() {
+  const type = document.getElementById("databaseType")?.value || "sqlite";
+  const providerMap = {
+    sqlite: "databaseSqliteFields",
+    postgresql: "databasePostgresFields",
+    mysql: "databaseMysqlFields",
+  };
+  Object.entries(providerMap).forEach(([provider, elementId]) => {
+    const element = document.getElementById(elementId);
+    if (element) {
+      element.classList.toggle("active", provider === type);
+    }
+  });
+}
+
+function updateDatabaseActiveSummary() {
+  const summary = document.getElementById("databaseActiveSummary");
+  if (!summary || !databaseConfigState) return;
+  const type = databaseConfigState.DATABASE_TYPE || "sqlite";
+  const source =
+    databaseConfigState.CONFIG_SOURCE === "startup_file"
+      ? "WebUI 启动配置"
+      : "环境变量/.env";
+  let target = "";
+  if (type === "postgresql") {
+    target = `${databaseConfigState.PGSQL_HOST || "?"}:${databaseConfigState.PGSQL_PORT || 5432}/${databaseConfigState.PGSQL_DATABASE || "?"}`;
+  } else if (type === "mysql") {
+    target = `${databaseConfigState.MYSQL_HOST || "?"}:${databaseConfigState.MYSQL_PORT || 3306}/${databaseConfigState.MYSQL_DATABASE || "?"}`;
+  } else {
+    target = databaseConfigState.SQLITE_DATABASE || "default_db";
+  }
+  const pending = databaseConfigState.RESTART_REQUIRED
+    ? ` · 已保存 ${databaseConfigState.SAVED_DATABASE_TYPE || "新配置"}，重启后生效`
+    : "";
+  summary.textContent = `${type} · ${target} · ${source}${pending}`;
+}
+
+function populateDatabaseConfig(config) {
+  databaseConfigState = config;
+  const type = document.getElementById("databaseType");
+  if (type) type.value = config.DATABASE_TYPE || "sqlite";
+
+  const setValue = (id, value) => {
+    const element = document.getElementById(id);
+    if (element) element.value = value ?? "";
+  };
+  setValue("databaseSqliteName", config.SQLITE_DATABASE || "default_db");
+  setValue("databasePgHost", config.PGSQL_HOST);
+  setValue("databasePgPort", config.PGSQL_PORT || 5432);
+  setValue("databasePgUser", config.PGSQL_USER);
+  setValue("databasePgPassword", "");
+  setValue("databasePgDatabase", config.PGSQL_DATABASE);
+  setValue("databasePgSslMode", config.PGSQL_SSL_MODE || "");
+  setValue("databaseMysqlHost", config.MYSQL_HOST);
+  setValue("databaseMysqlPort", config.MYSQL_PORT || 3306);
+  setValue("databaseMysqlUser", config.MYSQL_USER);
+  setValue("databaseMysqlPassword", "");
+  setValue("databaseMysqlDatabase", config.MYSQL_DATABASE);
+  setValue("databaseMysqlSocket", config.MYSQL_SOCKET);
+
+  const pgPassword = document.getElementById("databasePgPassword");
+  if (pgPassword) {
+    pgPassword.placeholder = config.PGSQL_PASSWORD_SET
+      ? "已设置，留空保持不变"
+      : "请输入 PostgreSQL 密码";
+  }
+  const mysqlPassword = document.getElementById("databaseMysqlPassword");
+  if (mysqlPassword) {
+    mysqlPassword.placeholder = config.MYSQL_PASSWORD_SET
+      ? "已设置，留空保持不变"
+      : "请输入 MySQL 密码";
+  }
+  updateDatabaseProviderFields();
+  updateDatabaseActiveSummary();
+}
+
+async function initDatabaseConfig() {
+  try {
+    const response = await fetch("/api/config/database");
+    if (!response.ok) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    populateDatabaseConfig(await response.json());
+  } catch (error) {
+    setDatabaseStatus(`数据库配置加载失败: ${error.message}`, "error");
+  }
+}
+
+function collectDatabaseConfig() {
+  const type = document.getElementById("databaseType")?.value || "sqlite";
+  const valueOf = (id) => document.getElementById(id)?.value?.trim() || "";
+  const payload = {
+    DATABASE_TYPE: type,
+    SQLITE_DATABASE: valueOf("databaseSqliteName") || "default_db",
+  };
+  if (type === "postgresql") {
+    Object.assign(payload, {
+      PGSQL_HOST: valueOf("databasePgHost"),
+      PGSQL_PORT: parseInt(valueOf("databasePgPort") || "5432", 10),
+      PGSQL_USER: valueOf("databasePgUser"),
+      PGSQL_DATABASE: valueOf("databasePgDatabase"),
+      PGSQL_SSL_MODE: valueOf("databasePgSslMode"),
+    });
+    const password = valueOf("databasePgPassword");
+    if (password) payload.PGSQL_PASSWORD = password;
+  } else if (type === "mysql") {
+    Object.assign(payload, {
+      MYSQL_HOST: valueOf("databaseMysqlHost"),
+      MYSQL_PORT: parseInt(valueOf("databaseMysqlPort") || "3306", 10),
+      MYSQL_USER: valueOf("databaseMysqlUser"),
+      MYSQL_DATABASE: valueOf("databaseMysqlDatabase"),
+      MYSQL_SOCKET: valueOf("databaseMysqlSocket"),
+    });
+    const password = valueOf("databaseMysqlPassword");
+    if (password) payload.MYSQL_PASSWORD = password;
+  }
+  return payload;
+}
+
+async function requestDatabaseConfig(path, options = {}) {
+  const response = await fetch(path, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(options.headers || {}),
+    },
+  });
+  let data = {};
+  try {
+    data = await response.json();
+  } catch (error) {
+    data = {};
+  }
+  if (!response.ok) {
+    throw new Error(data.detail || `HTTP ${response.status}`);
+  }
+  return data;
+}
+
+async function testDatabaseConfig() {
+  try {
+    setDatabaseStatus("正在测试数据库连接...", "info");
+    const result = await requestDatabaseConfig("/api/config/database/test", {
+      method: "POST",
+      body: JSON.stringify(collectDatabaseConfig()),
+    });
+    setDatabaseStatus(result.message || "数据库连接成功", "success");
+    showNotification("数据库连接成功", "success");
+  } catch (error) {
+    setDatabaseStatus(`连接失败: ${error.message}`, "error");
+    showNotification(`数据库连接失败: ${error.message}`, "error");
+  }
+}
+
+async function saveDatabaseConfig() {
+  try {
+    const payload = collectDatabaseConfig();
+    if (
+      databaseConfigState &&
+      payload.DATABASE_TYPE !== databaseConfigState.DATABASE_TYPE &&
+      !window.confirm("仅保存连接不会复制现有数据。确定保存吗？建议使用“迁移现有数据并切换”。")
+    ) {
+      return;
+    }
+    setDatabaseStatus("正在保存数据库配置...", "info");
+    const result = await requestDatabaseConfig("/api/config/database", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    });
+    setDatabaseStatus(result.message || "数据库配置已保存，重启后生效。", "success");
+    showNotification("数据库配置已保存，请重启服务", "success");
+    await initDatabaseConfig();
+  } catch (error) {
+    setDatabaseStatus(`保存失败: ${error.message}`, "error");
+    showNotification(`数据库配置保存失败: ${error.message}`, "error");
+  }
+}
+
+async function migrateDatabaseConfig() {
+  if (!window.confirm("迁移会复制当前设置和日志到空目标库，完成后需重启服务。请先备份当前数据库，确定继续吗？")) {
+    return;
+  }
+  try {
+    setDatabaseStatus("正在复制数据并验证目标数据库...", "info");
+    const result = await requestDatabaseConfig("/api/config/database/migrate", {
+      method: "POST",
+      body: JSON.stringify(collectDatabaseConfig()),
+    });
+    const tableSummary = Object.entries(result.tables || {})
+      .map(([table, count]) => `${table}: ${count}`)
+      .join("，");
+    setDatabaseStatus(
+      `${result.message || "迁移完成，重启后生效。"} ${tableSummary}`,
+      "success"
+    );
+    showNotification("数据库迁移完成，请重启服务", "success");
+    await initDatabaseConfig();
+  } catch (error) {
+    setDatabaseStatus(`迁移失败: ${error.message}`, "error");
+    showNotification(`数据库迁移失败: ${error.message}`, "error");
+  }
+}
+
+async function resetDatabaseConfig() {
+  if (!window.confirm("确定删除 WebUI 保存的数据库选择，并在重启后恢复环境变量配置吗？")) {
+    return;
+  }
+  try {
+    const result = await requestDatabaseConfig("/api/config/database/override", {
+      method: "DELETE",
+    });
+    setDatabaseStatus(result.message || "已恢复环境变量配置，重启后生效。", "success");
+    showNotification("已恢复环境数据库配置", "success");
+    await initDatabaseConfig();
+  } catch (error) {
+    setDatabaseStatus(`恢复失败: ${error.message}`, "error");
+    showNotification(`恢复数据库配置失败: ${error.message}`, "error");
   }
 }
 

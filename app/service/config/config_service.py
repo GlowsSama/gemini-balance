@@ -19,6 +19,11 @@ from app.config.config import (
 from app.database.connection import database
 from app.database.models import Settings
 from app.database.services import get_all_settings
+from app.database.startup_config import (
+    DATABASE_SECRET_FIELDS,
+    DATABASE_SETTING_FIELDS,
+    MASKED_SECRET,
+)
 from app.log.logger import get_config_routes_logger
 from app.service.key.key_manager import (
     get_key_manager_instance,
@@ -35,23 +40,6 @@ KEY_MANAGER_SETTINGS = {
     "API_KEY_WEIGHTS",
     "MAX_FAILURES",
     "PAID_KEY",
-}
-
-DATABASE_SETTINGS = {
-    "DATABASE_TYPE",
-    "SQLITE_DATABASE",
-    "MYSQL_HOST",
-    "MYSQL_PORT",
-    "MYSQL_USER",
-    "MYSQL_PASSWORD",
-    "MYSQL_DATABASE",
-    "MYSQL_SOCKET",
-    "PGSQL_HOST",
-    "PGSQL_PORT",
-    "PGSQL_USER",
-    "PGSQL_PASSWORD",
-    "PGSQL_DATABASE",
-    "PGSQL_SSL_MODE",
 }
 
 SCHEDULER_SETTINGS = {
@@ -76,7 +64,11 @@ class ConfigService:
 
     @staticmethod
     async def get_config() -> Dict[str, Any]:
-        return settings.model_dump()
+        config = settings.model_dump()
+        for key in DATABASE_SECRET_FIELDS:
+            if config.get(key):
+                config[key] = MASKED_SECRET
+        return config
 
     @staticmethod
     async def update_config(config_data: Dict[str, Any]) -> Dict[str, Any]:
@@ -88,6 +80,12 @@ class ConfigService:
         if unknown_fields:
             raise ValueError(
                 "Unknown configuration fields: " + ", ".join(unknown_fields)
+            )
+        database_fields = sorted(set(config_data) & DATABASE_SETTING_FIELDS)
+        if database_fields:
+            raise ValueError(
+                "Database connection settings must be changed from the "
+                "database panel: " + ", ".join(database_fields)
             )
 
         normalized_config = dict(config_data)
@@ -281,16 +279,14 @@ class ConfigService:
             Dict[str, Any]: 重置后的配置字典
         """
         environment_settings = _load_environment_settings()
-        for key in DATABASE_SETTINGS:
-            setattr(environment_settings, key, getattr(settings, key))
-
         logger.info(
             "Resetting configuration to environment/.env values while preserving "
-            "database connection settings."
+            "database connection settings outside the settings table."
         )
-        return await ConfigService.update_config(
-            environment_settings.model_dump()
-        )
+        reset_payload = environment_settings.model_dump()
+        for key in DATABASE_SETTING_FIELDS:
+            reset_payload.pop(key, None)
+        return await ConfigService.update_config(reset_payload)
 
     @staticmethod
     async def fetch_ui_models() -> List[Dict[str, Any]]:

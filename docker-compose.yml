@@ -1,6 +1,6 @@
 services:
   gemini-balance:
-    image: ghcr.io/glowssama/gemini-balance:latest
+    image: ghcr.io/glowssama/gemini-balance:dev
     container_name: gemini-balance
     restart: unless-stopped
     ports:

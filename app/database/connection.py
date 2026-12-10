@@ -1,39 +1,18 @@
 """
 数据库连接池模块
 """
-from pathlib import Path
-from urllib.parse import quote_plus
 from databases import Database
 from sqlalchemy import create_engine, MetaData
 from sqlalchemy.orm import declarative_base
 
 from app.config.config import settings
-from app.database.urls import build_postgresql_urls
+from app.database.urls import build_database_urls
 from app.log.logger import get_database_logger
 
 logger = get_database_logger()
 
 # 数据库URL
-if settings.DATABASE_TYPE == "sqlite":
-    # 确保 data 目录存在
-    data_dir = Path("data")
-    data_dir.mkdir(exist_ok=True)
-    db_path = data_dir / settings.SQLITE_DATABASE
-    DATABASE_URL = f"sqlite:///{db_path}"
-    ASYNC_DATABASE_URL = DATABASE_URL
-elif settings.DATABASE_TYPE == "mysql":
-    if settings.MYSQL_SOCKET:
-        DATABASE_URL = f"mysql+pymysql://{settings.MYSQL_USER}:{quote_plus(settings.MYSQL_PASSWORD)}@/{settings.MYSQL_DATABASE}?unix_socket={settings.MYSQL_SOCKET}"
-    else:
-        DATABASE_URL = f"mysql+pymysql://{settings.MYSQL_USER}:{quote_plus(settings.MYSQL_PASSWORD)}@{settings.MYSQL_HOST}:{settings.MYSQL_PORT}/{settings.MYSQL_DATABASE}"
-    ASYNC_DATABASE_URL = DATABASE_URL
-elif settings.DATABASE_TYPE == "postgresql":
-    DATABASE_URL, ASYNC_DATABASE_URL = build_postgresql_urls(settings)
-else:
-    raise ValueError(
-        "Unsupported database type. Please set DATABASE_TYPE to "
-        "'sqlite', 'mysql', or 'postgresql'."
-    )
+DATABASE_URL, ASYNC_DATABASE_URL = build_database_urls(settings)
 
 # 创建数据库引擎
 # pool_pre_ping=True: 在从连接池获取连接前执行简单的 "ping" 测试，确保连接有效

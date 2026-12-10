@@ -3,11 +3,12 @@
 """
 from dotenv import dotenv_values
 
-from sqlalchemy import inspect
+from sqlalchemy import delete, inspect
 from sqlalchemy.orm import Session
 
 from app.database.connection import engine, Base
 from app.database.models import Settings
+from app.database.startup_config import DATABASE_SETTING_FIELDS
 from app.log.logger import get_database_logger
 
 logger = get_database_logger()
@@ -46,6 +47,8 @@ def import_env_to_settings():
                 
                 # 遍历所有配置项
                 for key, value in env_values.items():
+                    if key in DATABASE_SETTING_FIELDS:
+                        continue
                     # 检查配置项是否已存在
                     if key not in current_settings:
                         # 插入配置项
@@ -55,6 +58,14 @@ def import_env_to_settings():
                 
                 # 提交事务
                 session.commit()
+
+                # 数据库连接配置已迁移到 data/database.json。清理旧版本可能
+                # 写入 t_settings 的密码和连接参数，避免它们继续被读取或导出。
+                if DATABASE_SETTING_FIELDS:
+                    session.execute(
+                        delete(Settings).where(Settings.key.in_(DATABASE_SETTING_FIELDS))
+                    )
+                    session.commit()
                 
         logger.info("Environment variables imported to settings table successfully")
     except Exception as e:

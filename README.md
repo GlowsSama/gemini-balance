@@ -11,9 +11,9 @@
 
 > **Maintenance fork**: This repository is maintained from
 > [snailyp/gemini-balance](https://github.com/snailyp/gemini-balance). It is not
-> the original upstream. Version `3.0.6` adds optional PostgreSQL deployment,
-> model visibility controls, Gemini compatibility, administrator
-> authentication, and retry behavior.
+> the original upstream. Version `3.0.7` adds WebUI database selection and
+> migration, optional PostgreSQL deployment, model visibility controls, Gemini
+> compatibility, administrator authentication, and retry behavior.
 >
 > **License**: This project remains licensed under
 > [CC BY-NC 4.0](LICENSE). Commercial use, resale, paid API hosting, and other
@@ -65,7 +65,7 @@ app/
 *   **Gemini Compatibility**: Sends upstream keys with `x-goog-api-key`, accepts forward-compatible request fields, and preserves native JSON/SSE responses.
 *   **Responses API**: Provides `/v1/responses` and `/openai/v1/responses` adapters for text, function calls, structured JSON, and SSE streaming.
 *   **Model Visibility Panel**: Search, select, and bulk show/hide models in the admin configuration page. Hidden models are removed from downstream lists and request validation.
-*   **Optional PostgreSQL**: Keep SQLite as the default, or start the PostgreSQL overlay for centralized deployments without changing the base Compose file.
+*   **Optional PostgreSQL**: Keep SQLite as the default, or select PostgreSQL/MySQL in the admin UI and copy the current data into an empty target before restarting.
 *   **Safe Retries**: Honors `Retry-After`, applies temporary cooldowns for `429`/`5xx`/network failures, and never replays a stream after output has started.
 *   **Model Aliases**: Use `MODEL_ALIASES` and combine `-search`, `-image`, and `-non-thinking` suffixes, such as `fast-search-image-non-thinking`.
 *   **Visual Configuration**: Configurations modified through the admin backend take effect immediately without restarting.
@@ -119,6 +119,40 @@ app/
     ```
     Set `PGSQL_USER`, `PGSQL_PASSWORD`, and `PGSQL_DATABASE` in `.env` first.
     PostgreSQL data is stored in a separate named volume.
+
+### Switch Databases from the Web UI
+
+SQLite is the default and requires no external database service. Open
+“Database connection and migration” in the admin configuration page to test a
+connection, save a startup configuration, or copy the current tables into an
+empty target database.
+
+To migrate an existing deployment:
+
+1. Back up the current database and `/app/data`.
+2. Keep the current application and MySQL running, then start an empty
+   PostgreSQL service.
+3. Enter the PostgreSQL host, port, user, password, and database name in the
+   admin page, then click “Test connection”.
+4. Click “Migrate existing data and switch”. The target must be empty; the
+   migration endpoint never overwrites existing tables.
+5. After a successful migration, restart the `gemini-balance` container. The
+   selection is stored in `data/database.json` and takes precedence over
+   `.env`.
+6. Verify settings, models, logs, and file records before stopping MySQL.
+
+Persist `/app/data` in the container, for example:
+
+```yaml
+volumes:
+  - /mnt/user/Docker/gemini-balance/data:/app/data
+```
+
+Without this mount, SQLite and `data/database.json` disappear when the
+container is recreated. To return to environment-based configuration, use
+“Restore environment configuration” in the same panel and restart the
+container. The startup file contains database passwords, is written with
+`0600` permissions, and must not be committed to Git.
 
 ### Option 2: Docker Command
 
@@ -216,7 +250,7 @@ HTTP 400; send the complete conversation in `input` instead.
 | :--- | :--- | :--- |
 | **Database** | | |
 | `DATABASE_TYPE` | `sqlite`, `mysql`, or `postgresql` | `sqlite` |
-| `SQLITE_DATABASE` | Path for SQLite database file | `default_db` |
+| `SQLITE_DATABASE` | Relative SQLite filename under `data/` | `default_db` |
 | `MYSQL_HOST` | MySQL host address | `localhost` |
 | `MYSQL_SOCKET` | MySQL socket address | `/var/run/mysqld/mysqld.sock` |
 | `MYSQL_PORT` | MySQL port | `3306` |

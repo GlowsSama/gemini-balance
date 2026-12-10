@@ -2,10 +2,27 @@
 
 All notable changes to this maintained fork are documented in this file.
 
-## [Unreleased]
+## [3.0.7] - 2026-12-10
+
+### Added
+
+- Add a database connection and migration panel to the admin configuration
+  page for SQLite, PostgreSQL, and MySQL.
+- Add connection testing, startup configuration persistence, environment
+  fallback, and current-database-to-empty-target migration.
+- Stream table copies in batches, reset PostgreSQL identity sequences, and
+  clean up target tables if saving the startup configuration fails.
+- Validate SQLite database paths as relative paths under `data/`.
 
 ### Changed
 
+- Keep SQLite as the default database so the application can start without a
+  separate MySQL service.
+- Persist WebUI database selections in `data/database.json` with `0600`
+  permissions; the file takes precedence over `.env` on restart.
+- Restrict the database configuration API to database fields and mask stored
+  passwords.
+- Run database connection checks outside the async event loop.
 - Consolidate the configuration page into API, model, advanced, and logging
   tabs, with low-frequency integrations, proxy, streaming, scheduler, safety,
   upload, and log-retention settings collapsed by default.
@@ -40,6 +57,11 @@ All notable changes to this maintained fork are documented in this file.
 - Publish the rolling `dev` image from `main` only. Version tags no longer
   overwrite `latest`; updating `latest` requires an explicit manual workflow
   run.
+- Use the rolling `dev` image in the default Compose file.
+
+### Verification
+
+- Full test suite: 127 tests passed.
 
 ## [3.0.6] - 2026-12-10
 

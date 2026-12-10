@@ -4,6 +4,7 @@
 
 import datetime
 import json
+from pathlib import Path
 from types import UnionType
 from typing import Any, Dict, List, Optional, Type, get_args, get_origin
 from typing import Union
@@ -34,6 +35,10 @@ from app.core.constants import (
     MAX_RETRIES,
 )
 from app.log.logger import Logger
+from app.database.startup_config import (
+    DATABASE_SETTING_FIELDS,
+    load_database_config,
+)
 
 KEY_ROUTING_STRATEGIES = {
     "load_balance",
@@ -146,6 +151,20 @@ class Settings(BaseSettings):
         if normalized not in {"sqlite", "mysql", "postgresql"}:
             raise ValueError(
                 "DATABASE_TYPE must be one of 'sqlite', 'mysql', or 'postgresql'"
+            )
+        return normalized
+
+    @field_validator("SQLITE_DATABASE")
+    def validate_sqlite_database(cls, v: str) -> str:
+        """Keep SQLite files under the application's data directory."""
+        normalized = str(v).strip()
+        if not normalized:
+            raise ValueError("SQLITE_DATABASE must not be empty")
+
+        database_path = Path(normalized)
+        if database_path.is_absolute() or ".." in database_path.parts:
+            raise ValueError(
+                "SQLITE_DATABASE must be a relative path without '..'"
             )
         return normalized
 
@@ -355,8 +374,9 @@ class Settings(BaseSettings):
             self.AUTH_TOKEN = self.ALLOWED_TOKENS[0]
 
 
-# 创建全局配置实例
-settings = Settings()
+# 创建全局配置实例。data/database.json 中由 WebUI 保存的选择优先于
+# .env/环境变量，确保容器重启后仍使用用户选择的数据库。
+settings = Settings(**load_database_config())
 
 
 def _parse_db_value(key: str, db_value: str, target_type: Type) -> Any:
@@ -592,10 +612,11 @@ async def sync_initial_settings():
         database_override_fields: set[str] = set()
 
         for key, db_value in db_settings_map.items():
-            if key == "DATABASE_TYPE":
+            if key in DATABASE_SETTING_FIELDS:
                 logger.debug(
                     f"Skipping update of '{key}' in memory from database. "
-                    "This setting is controlled by environment/dotenv."
+                    "Database connection settings are controlled by the "
+                    "startup database config or environment/dotenv."
                 )
                 continue
 
@@ -672,10 +693,11 @@ async def sync_initial_settings():
         existing_db_keys = set(db_settings_map.keys())
 
         for key, value in final_memory_settings.items():
-            if key == "DATABASE_TYPE":
+            if key in DATABASE_SETTING_FIELDS:
                 logger.debug(
                     f"Skipping synchronization of '{key}' to database. "
-                    "This setting is controlled by environment/dotenv."
+                    "Database connection settings are controlled by the "
+                    "startup database config or environment/dotenv."
                 )
                 continue
 
