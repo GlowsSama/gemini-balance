@@ -849,6 +849,23 @@ class TestConfigPersistence(unittest.TestCase):
         self.assertIn(".nav-buttons-container > a:first-child", template)
         self.assertIn("flex-basis: 100%", template)
 
+    def test_config_editor_only_collects_configuration_array_containers(self):
+        script = (
+            Path(__file__).resolve().parents[1]
+            / "app"
+            / "static"
+            / "js"
+            / "config_editor.js"
+        ).read_text(encoding="utf-8")
+
+        collect_function = script[
+            script.index("function collectFormData()") :
+            script.index("async function saveConfig()")
+        ]
+        self.assertIn('container.id.endsWith("_container")', collect_function)
+        self.assertIn('key !== "SAFETY_SETTINGS"', script)
+        self.assertIn("errorData?.error?.message", script)
+
     def test_key_weights_are_parsed_from_database_json(self):
         self.assertEqual(
             _parse_db_value(

@@ -2,6 +2,18 @@
 
 All notable changes to this maintained fork are documented in this file.
 
+## [3.0.11] - 2026-12-10
+
+### Fixed
+
+- Prevent the model picker's UI list from being submitted as an unknown
+  configuration field, which caused the full configuration form to return
+  HTTP 400.
+- Avoid parsing `SAFETY_SETTINGS` as a generic string array before populating
+  its dedicated editor.
+- Surface the server's unified `error.message` response in configuration save
+  failures instead of only showing a generic HTTP status.
+
 ## [3.0.10] - 2026-12-10
 
 ### Fixed

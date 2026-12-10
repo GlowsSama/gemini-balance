@@ -1213,7 +1213,9 @@ function populateForm(config) {
   // 1. Clear existing dynamic content first
   const arrayContainers = document.querySelectorAll(".array-container");
   arrayContainers.forEach((container) => {
-    container.innerHTML = ""; // Clear all array containers
+    if (container.id && container.id.endsWith("_container")) {
+      container.innerHTML = ""; // Clear configuration array containers only
+    }
   });
   const budgetMapContainer = document.getElementById(
     "THINKING_BUDGET_MAP_container"
@@ -1327,7 +1329,12 @@ function populateForm(config) {
 
   // 4. Populate other array fields (excluding THINKING_MODELS and API_KEYS)
   for (const [key, value] of Object.entries(config)) {
-    if (Array.isArray(value) && key !== "THINKING_MODELS" && key !== "API_KEYS") {
+    if (
+      Array.isArray(value) &&
+      key !== "THINKING_MODELS" &&
+      key !== "API_KEYS" &&
+      key !== "SAFETY_SETTINGS"
+    ) {
       const container = document.getElementById(`${key}_container`);
       if (container) {
         value.forEach((itemValue) => {
@@ -2382,6 +2389,10 @@ function collectFormData() {
 
   const arrayContainers = document.querySelectorAll(".array-container");
   arrayContainers.forEach((container) => {
+    if (!container.id || !container.id.endsWith("_container")) {
+      return;
+    }
+
     const key = container.id.replace("_container", "");
     
     // 特殊处理API_KEYS - 使用全局数组而不是DOM元素
@@ -2582,9 +2593,21 @@ async function saveConfig() {
     });
 
     if (!response.ok) {
-      const errorData = await response.json();
+      let errorData = null;
+      try {
+        errorData = await response.json();
+      } catch (parseError) {
+        console.debug("Unable to parse configuration error response", parseError);
+      }
+
+      const errorMessage =
+        errorData?.error?.message || errorData?.detail || errorData?.message;
       throw new Error(
-        errorData.detail || `HTTP error! status: ${response.status}`
+        typeof errorMessage === "string"
+          ? errorMessage
+          : errorMessage
+            ? JSON.stringify(errorMessage)
+            : `HTTP error! status: ${response.status}`
       );
     }
 
