@@ -126,10 +126,12 @@ app/
     ```bash
     docker pull ghcr.io/glowssama/gemini-balance:latest
     ```
-    如果需要不修改标签直接拉取最新开发镜像，请使用 `:dev`：
+    如果需要不修改标签直接拉取 `main` 的最新开发镜像，请使用 `:dev`：
     ```bash
     docker pull ghcr.io/glowssama/gemini-balance:dev
     ```
+    推送 `main` 只更新 `:dev`；版本标签发布对应版本镜像，`:latest`
+    仅在手动运行工作流并明确选择更新时才会变化。
 2.  **准备 `.env` 文件**:
     从 `.env.example` 复制一份并重命名为 `.env`，然后根据需求修改配置。
 3.  **运行容器**:

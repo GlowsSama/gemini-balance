@@ -1,4 +1,4 @@
-name: Docker Image CI
+name: Publish Docker Image
 
 on:
   push:
@@ -9,6 +9,13 @@ on:
   pull_request:
     branches:
       - main
+  workflow_dispatch:
+    inputs:
+      publish_latest:
+        description: Also update the latest image tag
+        required: false
+        default: false
+        type: boolean
 
 env:
   REGISTRY: ghcr.io
@@ -69,8 +76,8 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=semver,pattern={{major}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
-            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=latest,enable=${{ github.event_name == 'workflow_dispatch' && inputs.publish_latest }}
+            type=raw,value=dev,enable=${{ github.ref == 'refs/heads/main' }}
           labels: |
             org.opencontainers.image.description=Maintained Gemini API proxy and load balancer
             org.opencontainers.image.source=${{ github.event.repository.html_url }}

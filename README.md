@@ -126,10 +126,12 @@ app/
     ```bash
     docker pull ghcr.io/glowssama/gemini-balance:latest
     ```
-    For the latest build from `main` or a release tag, pull `:dev` instead:
+    For the latest build from `main`, pull `:dev` instead:
     ```bash
     docker pull ghcr.io/glowssama/gemini-balance:dev
     ```
+    Pushing `main` updates only `:dev`. Version tags publish their versioned
+    image tags; `:latest` is updated only by an explicit manual workflow run.
 2.  **Prepare `.env` file**:
     Copy `.env.example` to `.env` and configure it.
 3.  **Run Container**:

@@ -35,6 +35,12 @@ All notable changes to this maintained fork are documented in this file.
   broken scheduler state.
 - Fix mobile navigation wrapping and footer overlap on narrow screens.
 
+### Packaging
+
+- Publish the rolling `dev` image from `main` only. Version tags no longer
+  overwrite `latest`; updating `latest` requires an explicit manual workflow
+  run.
+
 ## [3.0.6] - 2026-12-10
 
 ### Added
