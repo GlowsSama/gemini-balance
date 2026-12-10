@@ -10,10 +10,92 @@ logger = get_model_logger()
 
 
 class ModelService:
+    MODEL_CATEGORIES = (
+        ("text", "文本输出模型"),
+        ("multimodal", "多模态生成模型"),
+        ("decisions", "Decisions API"),
+        ("agent", "代理"),
+        ("live", "Live API"),
+        ("other", "其他模型"),
+    )
+
     @staticmethod
     def _model_id(model: Dict[str, Any]) -> str:
         name = model.get("name", "")
         return name.split("/")[-1] if isinstance(name, str) else ""
+
+    @classmethod
+    def classify_model(cls, model: Dict[str, Any]) -> Dict[str, str]:
+        """Classify a Gemini model using the metadata returned by the API."""
+        name = cls._model_id(model).lower()
+        searchable_fields = [
+            name,
+            str(model.get("baseModelId", "")),
+            str(model.get("displayName", "")),
+            str(model.get("description", "")),
+        ]
+        methods = {
+            str(method).lower()
+            for method in model.get("supportedGenerationMethods", [])
+        }
+        searchable = " ".join(searchable_fields).lower()
+
+        if (
+            "bidigeneratecontent" in methods
+            or "live" in searchable
+            or "transcribe" in searchable
+        ):
+            category = "live"
+        elif any(
+            token in searchable
+            for token in ("deep-research", "deep_research", "antigravity", "agent")
+        ):
+            category = "agent"
+        elif "decision" in searchable:
+            category = "decisions"
+        elif any(
+            token in searchable
+            for token in (
+                "embedding",
+                "embed-content",
+                "embed_content",
+                "computer-use",
+                "computer_use",
+                "robotics",
+                "gemma",
+            )
+        ):
+            category = "other"
+        elif any(
+            token in searchable
+            for token in (
+                "tts",
+                "image",
+                "imagen",
+                "banana",
+                "veo",
+                "video",
+                "audio",
+                "speech",
+                "lyria",
+                "omni",
+                "music",
+            )
+        ):
+            category = "multimodal"
+        elif "generatecontent" in methods or name.startswith("gemini"):
+            category = "text"
+        else:
+            category = "other"
+
+        labels = dict(cls.MODEL_CATEGORIES)
+        return {"category": category, "category_label": labels[category]}
+
+    @classmethod
+    def _add_category(
+        cls, model_data: Dict[str, Any], source_model: Dict[str, Any]
+    ) -> None:
+        model_data.update(cls.classify_model(source_model))
 
     @staticmethod
     def is_model_hidden(model_id: str) -> bool:
@@ -150,6 +232,7 @@ class ModelService:
             if include_visibility_metadata:
                 openai_model["enabled"] = not self.is_model_hidden(model_id)
                 openai_model["is_derived"] = False
+                self._add_category(openai_model, model)
             openai_format["data"].append(openai_model)
 
             if model_id in settings.SEARCH_MODELS:
@@ -160,6 +243,10 @@ class ModelService:
                         search_model["id"]
                     )
                     search_model["is_derived"] = True
+                    self._add_category(
+                        search_model,
+                        {**model, "name": f"models/{search_model['id']}"},
+                    )
                 if include_visibility_metadata or not self.is_model_hidden(
                     search_model["id"]
                 ):
@@ -172,6 +259,10 @@ class ModelService:
                         image_model["id"]
                     )
                     image_model["is_derived"] = True
+                    self._add_category(
+                        image_model,
+                        {**model, "name": f"models/{image_model['id']}"},
+                    )
                 if include_visibility_metadata or not self.is_model_hidden(
                     image_model["id"]
                 ):
@@ -184,6 +275,13 @@ class ModelService:
                         non_thinking_model["id"]
                     )
                     non_thinking_model["is_derived"] = True
+                    self._add_category(
+                        non_thinking_model,
+                        {
+                            **model,
+                            "name": f"models/{non_thinking_model['id']}",
+                        },
+                    )
                 if include_visibility_metadata or not self.is_model_hidden(
                     non_thinking_model["id"]
                 ):
@@ -208,6 +306,13 @@ class ModelService:
                     image_chat_model["id"]
                 )
                 image_chat_model["is_derived"] = True
+                self._add_category(
+                    image_chat_model,
+                    {
+                        "name": f"models/{image_chat_model['id']}",
+                        "description": "Image generation chat model",
+                    },
+                )
             if include_visibility_metadata or not self.is_model_hidden(
                 image_chat_model["id"]
             ):

@@ -789,6 +789,24 @@ class TestRequestCompatibility(unittest.TestCase):
 
 
 class TestModelFiltering(unittest.TestCase):
+    def test_models_are_classified_into_ai_studio_categories(self):
+        cases = [
+            ({"name": "models/gemini-3.1-pro"}, "text"),
+            ({"name": "models/nano-banana-pro"}, "multimodal"),
+            ({"name": "models/gemini-decision-1"}, "decisions"),
+            ({"name": "models/deep-research-pro-preview"}, "agent"),
+            ({"name": "models/gemini-4-live"}, "live"),
+            ({"name": "models/gemini-embedding-2"}, "other"),
+            ({"name": "models/gemini-robotics-er-2-preview"}, "other"),
+        ]
+
+        for model, expected_category in cases:
+            with self.subTest(model=model["name"]):
+                self.assertEqual(
+                    ModelService.classify_model(model)["category"],
+                    expected_category,
+                )
+
     def test_hidden_base_model_is_removed_from_native_and_openai_lists(self):
         payload = {
             "models": [
@@ -894,7 +912,45 @@ class TestModelFiltering(unittest.TestCase):
                 ("gemini-2.5-flash-search", False),
             ],
         )
+        self.assertEqual(
+            [model["category"] for model in result["data"]],
+            ["text", "text"],
+        )
         self.assertTrue(result["data"][1]["is_derived"])
+
+    def test_derived_image_model_uses_multimodal_category(self):
+        payload = {"models": [{"name": "models/gemini-2.5-flash"}]}
+        with (
+            patch.object(settings, "FILTERED_MODELS", []),
+            patch.object(settings, "FREE_TIER_MODEL_FILTER_ENABLED", False),
+            patch.object(settings, "HIDDEN_MODELS", []),
+            patch.object(settings, "SEARCH_MODELS", []),
+            patch.object(settings, "IMAGE_MODELS", ["gemini-2.5-flash"]),
+            patch.object(settings, "THINKING_MODELS", []),
+            patch.object(settings, "CREATE_IMAGE_MODEL", ""),
+        ):
+            result = asyncio.run(
+                ModelService().convert_to_openai_models_format(
+                    payload,
+                    apply_hidden_filter=False,
+                    include_visibility_metadata=True,
+                )
+            )
+
+        self.assertEqual(
+            [
+                (model["id"], model["category"], model["category_label"])
+                for model in result["data"]
+            ],
+            [
+                ("gemini-2.5-flash", "text", "文本输出模型"),
+                (
+                    "gemini-2.5-flash-image",
+                    "multimodal",
+                    "多模态生成模型",
+                ),
+            ],
+        )
 
     def test_chat_suffix_is_only_valid_for_create_image_model(self):
         service = ModelService()

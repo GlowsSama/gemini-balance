@@ -73,8 +73,26 @@ let cachedModelsList = null;
 let currentModelHelperTarget = null; // { type: 'input'/'array', target: elementOrIdOrKey }
 let hiddenModelIds = new Set();
 
+const MODEL_CATEGORY_DEFINITIONS = [
+  { key: "text", label: "文本输出模型" },
+  { key: "multimodal", label: "多模态生成模型" },
+  { key: "decisions", label: "Decisions API" },
+  { key: "agent", label: "代理" },
+  { key: "live", label: "Live API" },
+  { key: "other", label: "其他模型" },
+];
+const MODEL_CATEGORY_ORDER = Object.fromEntries(
+  MODEL_CATEGORY_DEFINITIONS.map((category, index) => [category.key, index])
+);
+const MODEL_CATEGORY_LABELS = Object.fromEntries(
+  MODEL_CATEGORY_DEFINITIONS.map((category) => [category.key, category.label])
+);
+
 const modelVisibilitySearchInput = document.getElementById(
   "modelVisibilitySearchInput"
+);
+const modelVisibilityCategorySelect = document.getElementById(
+  "modelVisibilityCategorySelect"
 );
 const modelVisibilityList = document.getElementById("modelVisibilityList");
 const modelVisibilitySummary = document.getElementById(
@@ -555,6 +573,11 @@ document.addEventListener("DOMContentLoaded", function () {
 
   if (modelVisibilitySearchInput) {
     modelVisibilitySearchInput.addEventListener("input", () => {
+      renderModelVisibilityModels();
+    });
+  }
+  if (modelVisibilityCategorySelect) {
+    modelVisibilityCategorySelect.addEventListener("change", () => {
       renderModelVisibilityModels();
     });
   }
@@ -2599,6 +2622,7 @@ async function fetchModels(forceRefresh = false) {
       Array.isArray(responseData.data)
     ) {
       cachedModelsList = responseData.data; // Use responseData.data
+      renderModelVisibilityCategoryOptions();
       renderModelVisibilityModels();
       showNotification("模型列表加载成功", "success");
       return cachedModelsList;
@@ -2618,6 +2642,80 @@ function getModelBaseId(modelId) {
   return modelId.replace(/-(search|image|non-thinking|chat)$/, "");
 }
 
+function getModelCategoryKey(model) {
+  return MODEL_CATEGORY_ORDER[model.category] === undefined
+    ? "other"
+    : model.category;
+}
+
+function compareModelsByCategory(a, b) {
+  const categoryDifference =
+    MODEL_CATEGORY_ORDER[getModelCategoryKey(a)] -
+    MODEL_CATEGORY_ORDER[getModelCategoryKey(b)];
+  if (categoryDifference !== 0) return categoryDifference;
+
+  const baseIdDifference = getModelBaseId(a.id).localeCompare(
+    getModelBaseId(b.id)
+  );
+  if (baseIdDifference !== 0) return baseIdDifference;
+
+  if (Boolean(a.is_derived) !== Boolean(b.is_derived)) {
+    return a.is_derived ? 1 : -1;
+  }
+  return a.id.localeCompare(b.id);
+}
+
+function renderModelVisibilityCategoryOptions() {
+  if (!modelVisibilityCategorySelect || !cachedModelsList) return;
+
+  const selectedCategory = modelVisibilityCategorySelect.value;
+  const counts = new Map();
+  cachedModelsList.forEach((model) => {
+    const category = getModelCategoryKey(model);
+    counts.set(category, (counts.get(category) || 0) + 1);
+  });
+
+  modelVisibilityCategorySelect.innerHTML = "";
+  const allOption = document.createElement("option");
+  allOption.value = "";
+  allOption.textContent = `全部类别 (${cachedModelsList.length})`;
+  modelVisibilityCategorySelect.appendChild(allOption);
+
+  MODEL_CATEGORY_DEFINITIONS.forEach((category) => {
+    const count = counts.get(category.key) || 0;
+    if (count === 0) return;
+    const option = document.createElement("option");
+    option.value = category.key;
+    option.textContent = `${category.label} (${count})`;
+    modelVisibilityCategorySelect.appendChild(option);
+  });
+
+  modelVisibilityCategorySelect.value = counts.has(selectedCategory)
+    ? selectedCategory
+    : "";
+}
+
+function getFilteredModelVisibilityModels() {
+  if (!cachedModelsList) return [];
+
+  const searchTerm = modelVisibilitySearchInput
+    ? modelVisibilitySearchInput.value.trim().toLowerCase()
+    : "";
+  const selectedCategory = modelVisibilityCategorySelect
+    ? modelVisibilityCategorySelect.value
+    : "";
+
+  return cachedModelsList
+    .filter(
+      (model) =>
+        typeof model.id === "string" &&
+        model.id.toLowerCase().includes(searchTerm) &&
+        (!selectedCategory ||
+          getModelCategoryKey(model) === selectedCategory)
+    )
+    .sort(compareModelsByCategory);
+}
+
 function renderModelVisibilityModels() {
   if (!modelVisibilityList) return;
   if (!cachedModelsList) {
@@ -2626,14 +2724,7 @@ function renderModelVisibilityModels() {
     return;
   }
 
-  const searchTerm = modelVisibilitySearchInput
-    ? modelVisibilitySearchInput.value.trim().toLowerCase()
-    : "";
-  const filteredModels = cachedModelsList.filter(
-    (model) =>
-      typeof model.id === "string" &&
-      model.id.toLowerCase().includes(searchTerm)
-  );
+  const filteredModels = getFilteredModelVisibilityModels();
 
   modelVisibilityList.innerHTML = "";
 
@@ -2683,13 +2774,26 @@ function renderModelVisibilityModels() {
     modelName.textContent = model.id;
 
     content.appendChild(modelName);
+
+    const metadata = document.createElement("span");
+    metadata.className = "mt-1 flex flex-wrap items-center gap-1";
+
+    const category = getModelCategoryKey(model);
+    const categoryBadge = document.createElement("span");
+    categoryBadge.className = "model-category-badge";
+    categoryBadge.dataset.category = category;
+    categoryBadge.textContent =
+      model.category_label || MODEL_CATEGORY_LABELS[category];
+    metadata.appendChild(categoryBadge);
+
     if (isDerived) {
-      const badge = document.createElement("span");
-      badge.className =
-        "inline-block mt-1 px-2 py-0.5 rounded bg-gray-100 text-xs text-gray-500";
-      badge.textContent = "衍生模型";
-      content.appendChild(badge);
+      const derivedBadge = document.createElement("span");
+      derivedBadge.className =
+        "inline-block px-2 py-0.5 rounded border border-gray-200 bg-gray-50 text-xs text-gray-500";
+      derivedBadge.textContent = "衍生模型";
+      metadata.appendChild(derivedBadge);
     }
+    content.appendChild(metadata);
 
     row.appendChild(content);
     row.appendChild(checkbox);
@@ -2756,13 +2860,29 @@ function updateModelVisibilitySummary() {
     );
   }).length;
   const visibleCount = cachedModelsList.length - hiddenCount;
-  modelVisibilitySummary.textContent = `可见 ${visibleCount} / 共 ${cachedModelsList.length}`;
+  const filteredModels = getFilteredModelVisibilityModels();
+  const filteredHiddenCount = filteredModels.filter((model) => {
+    if (hiddenModelIds.has(model.id)) return true;
+    return (
+      Boolean(model.is_derived) &&
+      hiddenModelIds.has(getModelBaseId(model.id))
+    );
+  }).length;
+  const filteredVisibleCount = filteredModels.length - filteredHiddenCount;
+  const hasActiveFilter =
+    filteredModels.length !== cachedModelsList.length ||
+    Boolean(modelVisibilitySearchInput?.value.trim()) ||
+    Boolean(modelVisibilityCategorySelect?.value);
+
+  modelVisibilitySummary.textContent = hasActiveFilter
+    ? `当前结果 ${filteredVisibleCount} / ${filteredModels.length} · 全部 ${visibleCount} / ${cachedModelsList.length}`
+    : `可见 ${visibleCount} / 共 ${cachedModelsList.length}`;
 }
 
 function setVisibleModelSelection(visible) {
   if (!cachedModelsList) return;
 
-  cachedModelsList.forEach((model) => {
+  getFilteredModelVisibilityModels().forEach((model) => {
     if (visible) {
       hiddenModelIds.delete(model.id);
     } else {

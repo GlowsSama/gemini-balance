@@ -2,6 +2,28 @@
 
 All notable changes to this maintained fork are documented in this file.
 
+## [3.0.6] - 2026-12-10
+
+### Added
+
+- Classify Gemini models into AI Studio-style groups: text output,
+  multimodal generation, Decisions API, agents, Live API, and other models.
+- Add category badges, per-category counts, and category filtering to the model
+  visibility panel.
+
+### Changed
+
+- Apply the model visibility panel's bulk show/hide actions to the current
+  search and category filter instead of always changing every model.
+- Keep derived models grouped with their base model and classify generated
+  image aliases as multimodal models.
+
+### Verification
+
+- Added regression coverage for all model categories and derived image model
+  classification.
+- Full test suite: 75 tests passed.
+
 ## [3.0.5] - 2026-12-10
 
 ### Fixed
