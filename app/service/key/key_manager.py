@@ -1,5 +1,4 @@
 import asyncio
-import random
 import time
 from itertools import cycle
 from typing import Dict, List, Optional, Set, Tuple, Union
@@ -386,32 +385,40 @@ class KeyManager:
     async def get_all_keys_with_fail_count(self) -> dict:
         """获取所有API key及其失败次数"""
         all_keys = {}
+        now = time.time()
         async with self.failure_count_lock:
             for key in self.api_keys:
                 all_keys[key] = self.key_failure_counts.get(key, 0)
-        
-        valid_keys = {
-            k: v
-            for k, v in all_keys.items()
-            if v < self.MAX_FAILURES and k not in self.disabled_keys
-        }
-        invalid_keys = {
-            k: v
-            for k, v in all_keys.items()
-            if v >= self.MAX_FAILURES or k in self.disabled_keys
-        }
-        
+
+            valid_keys = {
+                key: fail_count
+                for key, fail_count in all_keys.items()
+                if fail_count < self.MAX_FAILURES
+                and key not in self.disabled_keys
+                and self.key_cooldowns.get(key, 0) <= now
+            }
+            invalid_keys = {
+                key: fail_count
+                for key, fail_count in all_keys.items()
+                if key not in valid_keys
+            }
+
         return {"valid_keys": valid_keys, "invalid_keys": invalid_keys, "all_keys": all_keys}
 
     async def get_keys_by_status(self) -> dict:
         """获取分类后的API key列表，包括失败次数"""
         valid_keys = {}
         invalid_keys = {}
+        now = time.time()
 
         async with self.failure_count_lock:
             for key in self.api_keys:
                 fail_count = self.key_failure_counts[key]
-                if fail_count < self.MAX_FAILURES and key not in self.disabled_keys:
+                if (
+                    fail_count < self.MAX_FAILURES
+                    and key not in self.disabled_keys
+                    and self.key_cooldowns.get(key, 0) <= now
+                ):
                     valid_keys[key] = fail_count
                 else:
                     invalid_keys[key] = fail_count
@@ -422,6 +429,7 @@ class KeyManager:
         """获取分类后的 Vertex Express API key 列表，包括失败次数"""
         valid_keys = {}
         invalid_keys = {}
+        now = time.time()
 
         async with self.vertex_failure_count_lock:
             for key in self.vertex_api_keys:
@@ -429,66 +437,21 @@ class KeyManager:
                 if (
                     fail_count < self.MAX_FAILURES
                     and key not in self.disabled_vertex_keys
+                    and self.vertex_key_cooldowns.get(key, 0) <= now
                 ):
                     valid_keys[key] = fail_count
                 else:
                     invalid_keys[key] = fail_count
         return {"valid_keys": valid_keys, "invalid_keys": invalid_keys}
 
-    async def get_first_valid_key(self) -> str:
-        """获取第一个有效的API key"""
-        async with self.failure_count_lock:
-            for key in self.key_failure_counts:
-                if (
-                    self.key_failure_counts[key] < self.MAX_FAILURES
-                    and key not in self.disabled_keys
-                    and self.key_cooldowns.get(key, 0) <= time.time()
-                ):
-                    return key
-        logger.warning("No valid API key is currently available.")
-        return ""
-
-    async def get_random_valid_key(self) -> str:
-        """获取随机的有效API key"""
-        valid_keys = []
-        async with self.failure_count_lock:
-            for key in self.key_failure_counts:
-                if (
-                    self.key_failure_counts[key] < self.MAX_FAILURES
-                    and key not in self.disabled_keys
-                    and self.key_cooldowns.get(key, 0) <= time.time()
-                ):
-                    valid_keys.append(key)
-        
-        if valid_keys:
-            return random.choice(valid_keys)
-        
-        logger.warning("API key list is empty, cannot get random valid key.")
-        return ""
-
-    async def get_random_valid_vertex_key(self) -> str:
-        """获取随机的有效 Vertex Express API key"""
-        valid_keys = []
-        async with self.vertex_failure_count_lock:
-            for key in self.vertex_key_failure_counts:
-                if (
-                    self.vertex_key_failure_counts[key] < self.MAX_FAILURES
-                    and key not in self.disabled_vertex_keys
-                    and self.vertex_key_cooldowns.get(key, 0) <= time.time()
-                ):
-                    valid_keys.append(key)
-
-        if valid_keys:
-            return random.choice(valid_keys)
-
-        logger.warning("No valid Vertex Express API key is currently available.")
-        return ""
-
-
 _singleton_instance = None
 _singleton_lock = asyncio.Lock()
 _preserved_failure_counts: Union[Dict[str, int], None] = None
 _preserved_vertex_failure_counts: Union[Dict[str, int], None] = None
+_preserved_key_cooldowns: Union[Dict[str, float], None] = None
+_preserved_vertex_key_cooldowns: Union[Dict[str, float], None] = None
+_preserved_disabled_keys: Union[Set[str], None] = None
+_preserved_disabled_vertex_keys: Union[Set[str], None] = None
 _preserved_old_api_keys_for_reset: Union[list, None] = None
 _preserved_vertex_old_api_keys_for_reset: Union[list, None] = None
 _preserved_next_key_in_cycle: Union[str, None] = None
@@ -505,7 +468,7 @@ async def get_key_manager_instance(
     如果已创建实例，则忽略 api_keys 参数，返回现有单例。
     如果在重置后调用，会尝试恢复之前的状态（失败计数、循环位置）。
     """
-    global _singleton_instance, _preserved_failure_counts, _preserved_vertex_failure_counts, _preserved_old_api_keys_for_reset, _preserved_vertex_old_api_keys_for_reset, _preserved_next_key_in_cycle, _preserved_vertex_next_key_in_cycle
+    global _singleton_instance, _preserved_failure_counts, _preserved_vertex_failure_counts, _preserved_key_cooldowns, _preserved_vertex_key_cooldowns, _preserved_disabled_keys, _preserved_disabled_vertex_keys, _preserved_old_api_keys_for_reset, _preserved_vertex_old_api_keys_for_reset, _preserved_next_key_in_cycle, _preserved_vertex_next_key_in_cycle
 
     async with _singleton_lock:
         if _singleton_instance is None:
@@ -544,6 +507,25 @@ async def get_key_manager_instance(
                 logger.info("Inherited failure counts for applicable keys.")
             _preserved_failure_counts = None
 
+            if _preserved_key_cooldowns is not None:
+                now = time.time()
+                _singleton_instance.key_cooldowns = {
+                    key: cooldown_until
+                    for key, cooldown_until in _preserved_key_cooldowns.items()
+                    if key in _singleton_instance.api_keys and cooldown_until > now
+                }
+                logger.info("Inherited active cooldowns for applicable keys.")
+            _preserved_key_cooldowns = None
+
+            if _preserved_disabled_keys is not None:
+                _singleton_instance.disabled_keys = {
+                    key
+                    for key in _preserved_disabled_keys
+                    if key in _singleton_instance.api_keys
+                }
+                logger.info("Inherited disabled state for applicable keys.")
+            _preserved_disabled_keys = None
+
             if _preserved_vertex_failure_counts:
                 current_vertex_failure_counts = {
                     key: 0 for key in _singleton_instance.vertex_api_keys
@@ -556,6 +538,26 @@ async def get_key_manager_instance(
                 )
                 logger.info("Inherited failure counts for applicable Vertex keys.")
             _preserved_vertex_failure_counts = None
+
+            if _preserved_vertex_key_cooldowns is not None:
+                now = time.time()
+                _singleton_instance.vertex_key_cooldowns = {
+                    key: cooldown_until
+                    for key, cooldown_until in _preserved_vertex_key_cooldowns.items()
+                    if key in _singleton_instance.vertex_api_keys
+                    and cooldown_until > now
+                }
+                logger.info("Inherited active cooldowns for applicable Vertex keys.")
+            _preserved_vertex_key_cooldowns = None
+
+            if _preserved_disabled_vertex_keys is not None:
+                _singleton_instance.disabled_vertex_keys = {
+                    key
+                    for key in _preserved_disabled_vertex_keys
+                    if key in _singleton_instance.vertex_api_keys
+                }
+                logger.info("Inherited disabled state for applicable Vertex keys.")
+            _preserved_disabled_vertex_keys = None
 
             # 2. 调整 key_cycle 的起始点
             start_key_for_new_cycle = None
@@ -717,17 +719,33 @@ async def get_key_manager_instance(
 async def reset_key_manager_instance():
     """
     重置 KeyManager 单例实例。
-    将保存当前实例的状态（失败计数、旧 API keys、下一个 key 提示）
+    将保存当前实例的状态（失败计数、冷却/禁用状态、旧 API keys、下一个 key 提示）
     以供下一次 get_key_manager_instance 调用时恢复。
     """
-    global _singleton_instance, _preserved_failure_counts, _preserved_vertex_failure_counts, _preserved_old_api_keys_for_reset, _preserved_vertex_old_api_keys_for_reset, _preserved_next_key_in_cycle, _preserved_vertex_next_key_in_cycle
+    global _singleton_instance, _preserved_failure_counts, _preserved_vertex_failure_counts, _preserved_key_cooldowns, _preserved_vertex_key_cooldowns, _preserved_disabled_keys, _preserved_disabled_vertex_keys, _preserved_old_api_keys_for_reset, _preserved_vertex_old_api_keys_for_reset, _preserved_next_key_in_cycle, _preserved_vertex_next_key_in_cycle
     async with _singleton_lock:
         if _singleton_instance:
-            # 1. 保存失败计数
-            _preserved_failure_counts = _singleton_instance.key_failure_counts.copy()
-            _preserved_vertex_failure_counts = (
-                _singleton_instance.vertex_key_failure_counts.copy()
-            )
+            # 1. 保存失败计数、冷却和禁用状态
+            async with _singleton_instance.failure_count_lock:
+                _preserved_failure_counts = (
+                    _singleton_instance.key_failure_counts.copy()
+                )
+                _preserved_key_cooldowns = (
+                    _singleton_instance.key_cooldowns.copy()
+                )
+                _preserved_disabled_keys = set(
+                    _singleton_instance.disabled_keys
+                )
+            async with _singleton_instance.vertex_failure_count_lock:
+                _preserved_vertex_failure_counts = (
+                    _singleton_instance.vertex_key_failure_counts.copy()
+                )
+                _preserved_vertex_key_cooldowns = (
+                    _singleton_instance.vertex_key_cooldowns.copy()
+                )
+                _preserved_disabled_vertex_keys = set(
+                    _singleton_instance.disabled_vertex_keys
+                )
 
             # 2. 保存旧的 API keys 列表
             _preserved_old_api_keys_for_reset = _singleton_instance.api_keys.copy()
@@ -735,43 +753,24 @@ async def reset_key_manager_instance():
                 _singleton_instance.vertex_api_keys.copy()
             )
 
-            # 3. 保存 key_cycle 的下一个 key 提示
-            try:
-                if _singleton_instance.api_keys:
-                    _preserved_next_key_in_cycle = (
-                        await _singleton_instance.get_next_key()
-                    )
-                else:
-                    _preserved_next_key_in_cycle = None
-            except StopIteration:
-                logger.warning(
-                    "Could not preserve next key hint: key cycle was empty or exhausted in old instance."
-                )
-                _preserved_next_key_in_cycle = None
-            except Exception as e:
-                logger.error(f"Error preserving next key hint during reset: {e}")
-                _preserved_next_key_in_cycle = None
-
-            # 4. 保存 vertex_key_cycle 的下一个 key 提示
-            try:
-                if _singleton_instance.vertex_api_keys:
-                    _preserved_vertex_next_key_in_cycle = (
-                        await _singleton_instance.get_next_vertex_key()
-                    )
-                else:
-                    _preserved_vertex_next_key_in_cycle = None
-            except StopIteration:
-                logger.warning(
-                    "Could not preserve next key hint: Vertex key cycle was empty or exhausted in old instance."
-                )
-                _preserved_vertex_next_key_in_cycle = None
-            except Exception as e:
-                logger.error(f"Error preserving next key hint during reset: {e}")
-                _preserved_vertex_next_key_in_cycle = None
+            # 3. 保存当前粘性 Key。不要通过 get_next_key() 探测循环位置，
+            # 否则重置配置时会实际推进旧实例的轮询状态。
+            _preserved_next_key_in_cycle = (
+                _singleton_instance.current_sticky_key
+                if _singleton_instance.api_keys
+                else None
+            )
+            _preserved_vertex_next_key_in_cycle = (
+                _singleton_instance.current_sticky_vertex_key
+                if _singleton_instance.vertex_api_keys
+                else None
+            )
 
             _singleton_instance = None
             logger.info(
-                "KeyManager instance has been reset. State (failure counts, old keys, next key hint) preserved for next instantiation."
+                "KeyManager instance has been reset. State (failure counts, "
+                "cooldowns, disabled keys, old keys, next key hint) preserved "
+                "for next instantiation."
             )
         else:
             logger.info(

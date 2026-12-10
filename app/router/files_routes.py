@@ -193,8 +193,10 @@ async def delete_file(
         )
 
 
-# 处理上传请求的通配符路由
-@router.api_route("/upload/{upload_path:path}", methods=["GET", "POST", "PUT"])
+# 处理上传请求的通配符路由。分开注册可避免 OpenAPI 生成重复 operation ID。
+@router.get("/upload/{upload_path:path}")
+@router.post("/upload/{upload_path:path}")
+@router.put("/upload/{upload_path:path}")
 async def handle_upload(
     upload_path: str,
     request: Request,
@@ -216,6 +218,15 @@ async def handle_upload(
         if not session_info:
             logger.error(f"No session found for upload_id: {upload_id}")
             raise HTTPException(status_code=404, detail="Upload session not found")
+        if (
+            settings.FILES_USER_ISOLATION_ENABLED
+            and session_info.get("user_token") != auth_token
+        ):
+            logger.warning(
+                "Upload session belongs to a different caller: upload_id=%s",
+                upload_id,
+            )
+            raise HTTPException(status_code=404, detail="Upload session not found")
         
         real_api_key = session_info["api_key"]
         original_upload_url = session_info["upload_url"]
@@ -230,7 +241,8 @@ async def handle_upload(
         return await upload_handler.proxy_upload_request(
             request=request,
             upload_url=upload_url,
-            files_service=files_service
+            files_service=files_service,
+            api_key=real_api_key,
         )
         
     except HTTPException as e:

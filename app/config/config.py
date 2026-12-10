@@ -8,7 +8,13 @@ from types import UnionType
 from typing import Any, Dict, List, Optional, Type, get_args, get_origin
 from typing import Union
 
-from pydantic import Field, TypeAdapter, ValidationError, ValidationInfo, field_validator
+from pydantic import (
+    Field,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings
 from sqlalchemy import insert, select, update
 
@@ -196,14 +202,14 @@ class Settings(BaseSettings):
     ALLOWED_TOKENS: List[str] = []
     BASE_URL: str = f"https://generativelanguage.googleapis.com/{API_VERSION}"
     AUTH_TOKEN: str = ""
-    MAX_FAILURES: int = 3
-    KEY_COOLDOWN_SECONDS: int = 60
-    KEY_SERVER_ERROR_COOLDOWN_SECONDS: int = 5
+    MAX_FAILURES: int = Field(default=3, ge=1, le=100)
+    KEY_COOLDOWN_SECONDS: int = Field(default=60, ge=0, le=86400)
+    KEY_SERVER_ERROR_COOLDOWN_SECONDS: int = Field(default=5, ge=0, le=3600)
     KEY_ROUTING_STRATEGY: str = "load_balance"
     API_KEY_WEIGHTS: Dict[str, int] = {}
     TEST_MODEL: str = DEFAULT_MODEL
-    TIME_OUT: int = DEFAULT_TIMEOUT
-    MAX_RETRIES: int = MAX_RETRIES
+    TIME_OUT: int = Field(default=DEFAULT_TIMEOUT, ge=1, le=600)
+    MAX_RETRIES: int = Field(default=MAX_RETRIES, ge=1, le=10)
     PROXIES: List[str] = []
     PROXIES_USE_CONSISTENCY_HASH_BY_API_KEY: bool = True  # 是否使用一致性哈希来选择代理
     VERTEX_API_KEYS: List[str] = []
@@ -257,6 +263,7 @@ class Settings(BaseSettings):
     CLOUDFLARE_IMGBED_UPLOAD_FOLDER: str = ""
     # 阿里云OSS配置
     OSS_ENDPOINT: str = ""
+    # Deprecated compatibility field: accepted from existing .env files but unused.
     OSS_ENDPOINT_INNER: str = ""
     OSS_ACCESS_KEY: str = ""
     OSS_ACCESS_KEY_SECRET: str = ""
@@ -265,18 +272,26 @@ class Settings(BaseSettings):
 
     # 流式输出优化器配置
     STREAM_OPTIMIZER_ENABLED: bool = False
-    STREAM_MIN_DELAY: float = DEFAULT_STREAM_MIN_DELAY
-    STREAM_MAX_DELAY: float = DEFAULT_STREAM_MAX_DELAY
-    STREAM_SHORT_TEXT_THRESHOLD: int = DEFAULT_STREAM_SHORT_TEXT_THRESHOLD
-    STREAM_LONG_TEXT_THRESHOLD: int = DEFAULT_STREAM_LONG_TEXT_THRESHOLD
-    STREAM_CHUNK_SIZE: int = DEFAULT_STREAM_CHUNK_SIZE
+    STREAM_MIN_DELAY: float = Field(default=DEFAULT_STREAM_MIN_DELAY, ge=0, le=1)
+    STREAM_MAX_DELAY: float = Field(default=DEFAULT_STREAM_MAX_DELAY, ge=0, le=1)
+    STREAM_SHORT_TEXT_THRESHOLD: int = Field(
+        default=DEFAULT_STREAM_SHORT_TEXT_THRESHOLD, ge=1, le=100
+    )
+    STREAM_LONG_TEXT_THRESHOLD: int = Field(
+        default=DEFAULT_STREAM_LONG_TEXT_THRESHOLD, ge=1, le=1000
+    )
+    STREAM_CHUNK_SIZE: int = Field(
+        default=DEFAULT_STREAM_CHUNK_SIZE, ge=1, le=100
+    )
 
     # 假流式配置 (Fake Streaming Configuration)
     FAKE_STREAM_ENABLED: bool = False  # 是否启用假流式输出
-    FAKE_STREAM_EMPTY_DATA_INTERVAL_SECONDS: int = 5  # 假流式发送空数据的间隔时间（秒）
+    FAKE_STREAM_EMPTY_DATA_INTERVAL_SECONDS: int = Field(
+        default=5, ge=1, le=60
+    )  # 假流式发送空数据的间隔时间（秒）
 
     # 调度器配置
-    CHECK_INTERVAL_HOURS: int = 1  # 默认检查间隔为1小时
+    CHECK_INTERVAL_HOURS: int = Field(default=1, ge=0, le=168)  # 默认检查间隔为1小时
     TIMEZONE: str = "Asia/Shanghai"  # 默认时区
 
     # github
@@ -287,14 +302,14 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
     ERROR_LOG_RECORD_REQUEST_BODY: bool = False
     AUTO_DELETE_ERROR_LOGS_ENABLED: bool = True
-    AUTO_DELETE_ERROR_LOGS_DAYS: int = 7
+    AUTO_DELETE_ERROR_LOGS_DAYS: int = Field(default=7, ge=1, le=3650)
     AUTO_DELETE_REQUEST_LOGS_ENABLED: bool = False
-    AUTO_DELETE_REQUEST_LOGS_DAYS: int = 30
+    AUTO_DELETE_REQUEST_LOGS_DAYS: int = Field(default=30, ge=1, le=3650)
     SAFETY_SETTINGS: List[Dict[str, str]] = DEFAULT_SAFETY_SETTINGS
 
     # Files API
     FILES_CLEANUP_ENABLED: bool = True
-    FILES_CLEANUP_INTERVAL_HOURS: int = 1
+    FILES_CLEANUP_INTERVAL_HOURS: int = Field(default=1, ge=1, le=168)
     FILES_USER_ISOLATION_ENABLED: bool = True
 
     # Admin Session Configuration
@@ -318,6 +333,20 @@ class Settings(BaseSettings):
     @field_validator("API_KEY_WEIGHTS", mode="before")
     def validate_api_key_weights(cls, v: Any) -> Dict[str, int]:
         return normalize_api_key_weights(v)
+
+    @model_validator(mode="after")
+    def validate_stream_ranges(self):
+        """Reject stream settings that would make interpolation invalid."""
+        if self.STREAM_MAX_DELAY < self.STREAM_MIN_DELAY:
+            raise ValueError(
+                "STREAM_MAX_DELAY must be greater than or equal to STREAM_MIN_DELAY"
+            )
+        if self.STREAM_LONG_TEXT_THRESHOLD <= self.STREAM_SHORT_TEXT_THRESHOLD:
+            raise ValueError(
+                "STREAM_LONG_TEXT_THRESHOLD must be greater than "
+                "STREAM_SHORT_TEXT_THRESHOLD"
+            )
+        return self
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -488,6 +517,28 @@ def _parse_db_value(key: str, db_value: str, target_type: Type) -> Any:
         return db_value  # 解析失败则返回原始字符串
 
 
+def _invalid_database_override_fields(
+    error: ValidationError, override_fields: set[str]
+) -> set[str]:
+    """Map a validation error back to database override fields."""
+    invalid_fields: set[str] = set()
+    for detail in error.errors():
+        location = detail.get("loc") or ()
+        if location and isinstance(location[0], str):
+            if location[0] in override_fields:
+                invalid_fields.add(location[0])
+            continue
+
+        # Model-level validators do not expose field locations. Their messages
+        # do include the affected field names, which lets us discard only the
+        # database overrides that formed the invalid cross-field combination.
+        message = str(detail.get("msg", ""))
+        invalid_fields.update(
+            field for field in override_fields if field in message
+        )
+    return invalid_fields
+
+
 async def sync_initial_settings():
     """
     应用启动时同步配置：
@@ -535,8 +586,10 @@ async def sync_initial_settings():
             s["key"]: s["value"] for s in db_settings_raw
         }
 
-        # 2. 将数据库设置合并到内存 settings (数据库优先)
-        updated_in_memory = False
+        # 2. Parse all overrides first, then validate the complete combination
+        # before touching the live settings object.
+        candidate_config = settings.model_dump()
+        database_override_fields: set[str] = set()
 
         for key, db_value in db_settings_map.items():
             if key == "DATABASE_TYPE":
@@ -545,57 +598,70 @@ async def sync_initial_settings():
                     "This setting is controlled by environment/dotenv."
                 )
                 continue
-            if hasattr(settings, key):
-                target_type = Settings.__annotations__.get(key)
-                if target_type:
-                    try:
-                        parsed_db_value = _parse_db_value(key, db_value, target_type)
-                        memory_value = getattr(settings, key)
 
-                        # 比较解析后的值和内存中的值
-                        # 注意：对于列表等复杂类型，直接比较可能不够健壮，但这里简化处理
-                        if parsed_db_value != memory_value:
-                            # 检查类型是否匹配，以防解析函数返回了不兼容的类型
-                            try:
-                                TypeAdapter(target_type).validate_python(
-                                    parsed_db_value
-                                )
-                                type_match = True
-                            except ValidationError:
-                                type_match = False
-
-                            if type_match:
-                                setattr(settings, key, parsed_db_value)
-                                logger.debug(
-                                    f"Updated setting '{key}' in memory from database value ({target_type})."
-                                )
-                                updated_in_memory = True
-                            else:
-                                logger.warning(
-                                    f"Parsed DB value type mismatch for key '{key}'. Expected {target_type}, got {type(parsed_db_value)}. Skipping update."
-                                )
-
-                    except Exception as e:
-                        logger.error(
-                            f"Error processing database setting for key '{key}': {e}"
-                        )
-            else:
+            field = Settings.model_fields.get(key)
+            if field is None:
                 logger.warning(
                     f"Database setting '{key}' not found in Settings model definition. Ignoring."
                 )
+                continue
 
-        # 如果内存中有更新，重新验证 Pydantic 模型（可选但推荐）
-        if updated_in_memory:
             try:
-                # 重新加载以确保类型转换和验证
-                settings = Settings(**settings.model_dump())
-                logger.info(
-                    "Settings object re-validated after merging database values."
+                parsed_db_value = _parse_db_value(key, db_value, field.annotation)
+                if parsed_db_value == getattr(settings, key):
+                    continue
+            except Exception as e:
+                logger.error(
+                    f"Error processing database setting for key '{key}': {e}"
+                )
+                continue
+
+            candidate_config[key] = parsed_db_value
+            database_override_fields.add(key)
+
+        # If the merged result is invalid, discard only the database fields
+        # identified by validation and retry. Other valid rows still load.
+        rejected_fields: set[str] = set()
+        candidate_settings = None
+        while database_override_fields:
+            try:
+                candidate_settings = Settings(
+                    _env_file=None,
+                    **candidate_config,
                 )
             except ValidationError as e:
-                logger.error(
-                    f"Validation error after merging database settings: {e}. Settings might be inconsistent."
+                invalid_fields = _invalid_database_override_fields(
+                    e, database_override_fields
                 )
+                if not invalid_fields:
+                    logger.error(
+                        "Database settings did not form a valid configuration "
+                        f"and no individual override could be identified: {e}"
+                    )
+                    break
+
+                rejected_fields.update(invalid_fields)
+                for key in invalid_fields:
+                    candidate_config[key] = getattr(settings, key)
+                    database_override_fields.discard(key)
+                logger.warning(
+                    "Ignoring invalid database settings: "
+                    + ", ".join(sorted(invalid_fields))
+                )
+            else:
+                break
+
+        if candidate_settings is not None:
+            # Copy into the existing object so modules that imported `settings`
+            # keep the same reference.
+            settings.__dict__.update(candidate_settings.__dict__)
+            logger.info(
+                "Settings object updated after validating database values."
+            )
+        elif rejected_fields:
+            logger.warning(
+                "No database overrides were applied because they were invalid."
+            )
 
         # 3. 将最终的内存 settings 同步回数据库
         final_memory_settings = settings.model_dump()

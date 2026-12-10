@@ -183,69 +183,123 @@ endblock %} {% block head_extra_styles %}
     color: #4b5563;
   }
 
+  .settings-details {
+    margin-bottom: 1.5rem;
+    overflow: hidden;
+    border: 1px solid rgba(59, 130, 246, 0.2);
+    border-radius: 0.5rem;
+    background-color: rgba(248, 250, 252, 0.9);
+  }
+
+  .settings-details > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0.9rem 1rem;
+    color: #334155 !important;
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+  }
+
+  .settings-details > summary > :first-child,
+  .settings-details > summary > :last-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .settings-details > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .settings-details > summary:hover {
+    background-color: rgba(59, 130, 246, 0.06);
+  }
+
+  .settings-details > summary:focus-visible {
+    outline: 2px solid rgba(59, 130, 246, 0.45);
+    outline-offset: -2px;
+  }
+
+  .settings-details .details-chevron {
+    transition: transform 0.2s ease;
+  }
+
+  .settings-details[open] .details-chevron {
+    transform: rotate(180deg);
+  }
+
+  .settings-details-content {
+    padding: 1rem;
+    border-top: 1px solid rgba(148, 163, 184, 0.25);
+    background-color: rgba(255, 255, 255, 0.72);
+  }
+
+  .settings-details-content > :last-child {
+    margin-bottom: 0;
+  }
+
+  .setting-dependent.setting-dependent-hidden {
+    display: none !important;
+  }
+
+  @media (max-width: 640px) {
+    .config-section {
+      padding: 1rem;
+    }
+
+    .settings-details {
+      margin-bottom: 1rem;
+    }
+
+    .settings-details > summary {
+      align-items: flex-start;
+      flex-wrap: wrap;
+      padding: 0.8rem;
+    }
+
+    .settings-details > summary > :first-child,
+    .settings-details > summary > :last-child {
+      flex: 1 1 100%;
+    }
+
+    .settings-details > summary > :last-child {
+      justify-content: space-between;
+      padding-left: 0;
+    }
+
+    .settings-details-content {
+      padding: 0.75rem;
+    }
+
+    .nav-buttons-container {
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      overflow: visible;
+    }
+
+    .nav-buttons-container > a {
+      flex: 1 1 calc(50% - 0.25rem);
+      min-width: 0;
+      padding: 0.75rem 0.5rem;
+      font-size: 0.875rem;
+    }
+
+    .nav-buttons-container > a:first-child {
+      flex-basis: 100%;
+    }
+  }
+
   /* 日志级别样式 - 浅色主题统一设计 */
   #LOG_LEVEL {
     font-weight: 600 !important;
   }
 
-  /* 统一的日志级别选项样式 - 使用浅色主题 */
-  #LOG_LEVEL option[value="DEBUG"] {
-    background-color: rgba(255, 255, 255, 0.98) !important; /* 白色背景 */
+  #LOG_LEVEL option {
+    background-color: rgba(255, 255, 255, 0.98) !important;
     color: #374151 !important; /* gray-700 深灰色文字 */
-  }
-
-  #LOG_LEVEL option[value="INFO"] {
-    background-color: rgba(
-      249,
-      250,
-      251,
-      0.98
-    ) !important; /* gray-50 浅灰背景 */
-    color: #374151 !important; /* gray-700 深灰色文字 */
-  }
-
-  #LOG_LEVEL option[value="WARNING"] {
-    background-color: rgba(
-      243,
-      244,
-      246,
-      0.98
-    ) !important; /* gray-100 稍深灰背景 */
-    color: #374151 !important; /* gray-700 深灰色文字 */
-  }
-
-  #LOG_LEVEL option[value="ERROR"] {
-    background-color: rgba(
-      229,
-      231,
-      235,
-      0.98
-    ) !important; /* gray-200 中灰背景 */
-    color: #374151 !important; /* gray-700 深灰色文字 */
-  }
-
-  #LOG_LEVEL option[value="CRITICAL"] {
-    background-color: rgba(
-      209,
-      213,
-      219,
-      0.98
-    ) !important; /* gray-300 深灰背景 */
-    color: #374151 !important; /* gray-700 深灰色文字 */
-  }
-
-  /* 思考模型预算映射样式 */
-  .map-item {
-    background-color: rgba(60, 40, 130, 0.2) !important;
-    border-radius: 0.5rem !important;
-    padding: 0.5rem !important;
-    border: 1px solid rgba(167, 139, 250, 0.3) !important;
-    transition: all 0.2s ease-in-out !important;
-  }
-
-  .map-item:hover {
-    background-color: rgba(60, 40, 130, 0.3) !important;
-    border-color: rgba(167, 139, 250, 0.5) !important;
   }
 
   .map-key-input {
@@ -472,26 +526,6 @@ endblock %} {% block head_extra_styles %}
     border-radius: 9999px !important; /* rounded-full */
     font-size: 0.875rem !important; /* text-sm */
     font-weight: 500 !important; /* font-medium */
-  }
-
-  /* 额外的高优先级规则确保样式生效 */
-  .flex.justify-center.mb-6.flex-wrap.gap-2 button.tab-btn.active {
-    background-color: #3b82f6 !important;
-    color: #ffffff !important;
-    border: 2px solid #2563eb !important;
-    box-shadow: 0 4px 12px -2px rgba(59, 130, 246, 0.4),
-      0 2px 6px -1px rgba(59, 130, 246, 0.2) !important;
-    transform: translateY(-2px) !important;
-    font-weight: 600 !important;
-  }
-
-  .flex.justify-center.mb-6.flex-wrap.gap-2 button.tab-btn:not(.active) {
-    background-color: #f8fafc !important;
-    color: #64748b !important;
-    border: 2px solid #e2e8f0 !important;
-    box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1) !important;
-    font-weight: 500 !important;
-    transform: none !important;
   }
 
   /* Fix all modal backgrounds - comprehensive override */
@@ -865,7 +899,7 @@ endblock %} {% block head_extra_styles %}
 
     <!-- Navigation Tabs -->
     <div
-      class="nav-buttons-container flex justify-center mb-8 overflow-x-auto gap-2"
+      class="nav-buttons-container flex justify-center mb-8 gap-2"
     >
       <a
         href="/config"
@@ -895,93 +929,24 @@ endblock %} {% block head_extra_styles %}
       <button
         class="tab-btn active px-5 py-2 rounded-full font-medium text-sm transition-all duration-200"
         data-tab="api"
-        style="
-          background-color: #3b82f6 !important;
-          color: #ffffff !important;
-          border: 2px solid #2563eb !important;
-          box-shadow: 0 4px 12px -2px rgba(59, 130, 246, 0.4),
-            0 2px 6px -1px rgba(59, 130, 246, 0.2) !important;
-          transform: translateY(-2px) !important;
-          font-weight: 600 !important;
-        "
       >
         API配置
       </button>
       <button
         class="tab-btn px-5 py-2 rounded-full font-medium text-sm transition-all duration-200"
         data-tab="model"
-        style="
-          background-color: #f8fafc !important;
-          color: #64748b !important;
-          border: 2px solid #e2e8f0 !important;
-          box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1) !important;
-          font-weight: 500 !important;
-        "
       >
         模型配置
       </button>
       <button
         class="tab-btn px-5 py-2 rounded-full font-medium text-sm transition-all duration-200"
-        data-tab="tts"
-        style="
-          background-color: #f8fafc !important;
-          color: #64748b !important;
-          border: 2px solid #e2e8f0 !important;
-          box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1) !important;
-          font-weight: 500 !important;
-        "
+        data-tab="advanced"
       >
-        TTS 配置
-      </button>
-      <button
-        class="tab-btn px-5 py-2 rounded-full font-medium text-sm transition-all duration-200"
-        data-tab="image"
-        style="
-          background-color: #f8fafc !important;
-          color: #64748b !important;
-          border: 2px solid #e2e8f0 !important;
-          box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1) !important;
-          font-weight: 500 !important;
-        "
-      >
-        图像生成
-      </button>
-      <button
-        class="tab-btn px-5 py-2 rounded-full font-medium text-sm transition-all duration-200"
-        data-tab="stream"
-        style="
-          background-color: #f8fafc !important;
-          color: #64748b !important;
-          border: 2px solid #e2e8f0 !important;
-          box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1) !important;
-          font-weight: 500 !important;
-        "
-      >
-        流式输出
-      </button>
-      <button
-        class="tab-btn px-5 py-2 rounded-full font-medium text-sm transition-all duration-200"
-        data-tab="scheduler"
-        style="
-          background-color: #f8fafc !important;
-          color: #64748b !important;
-          border: 2px solid #e2e8f0 !important;
-          box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1) !important;
-          font-weight: 500 !important;
-        "
-      >
-        定时任务
+        高级设置
       </button>
       <button
         class="tab-btn px-5 py-2 rounded-full font-medium text-sm transition-all duration-200"
         data-tab="logging"
-        style="
-          background-color: #f8fafc !important;
-          color: #64748b !important;
-          border: 2px solid #e2e8f0 !important;
-          box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1) !important;
-          font-weight: 500 !important;
-        "
       >
         日志配置
       </button>
@@ -1125,6 +1090,15 @@ endblock %} {% block head_extra_styles %}
           />
         </div>
 
+        <details class="settings-details">
+          <summary>
+            <span><i class="fas fa-sliders-h mr-2"></i>集成与请求头</span>
+            <span class="flex items-center gap-3 text-sm font-normal text-gray-500">
+              兼容性、Header、Vertex Express
+              <i class="fas fa-chevron-down details-chevron"></i>
+            </span>
+          </summary>
+          <div class="settings-details-content">
         <!-- 自定义Headers -->
         <div class="mb-6">
           <label
@@ -1203,14 +1177,18 @@ endblock %} {% block head_extra_styles %}
             class="w-full px-4 py-3 rounded-lg form-input-themed"
           />
         </div>
-        <!-- 智能路由配置 -->
+
+        <!-- 兼容旧客户端的请求路径修正 -->
         <div class="mb-6">
           <div class="flex items-center justify-between">
             <label
               for="URL_NORMALIZATION_ENABLED"
               class="font-semibold text-gray-700"
               >启用智能路由映射
-              <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="自动客户端请求的url拼接为正确格式（仅保证正常聊天，出现问题请关闭）"></i>
+              <i
+                class="fas fa-question-circle text-gray-400 ml-1 cursor-help"
+                title="修正部分旧客户端不符合当前规范的 API 路径。仅在客户端路由兼容异常时开启。"
+              ></i>
             </label>
             <div
               class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in"
@@ -1227,109 +1205,175 @@ endblock %} {% block head_extra_styles %}
               ></label>
             </div>
           </div>
+          <div class="warning-text">
+            <i class="fas fa-exclamation-triangle"></i>
+            <span>兼容旧客户端时开启；标准客户端保持关闭。</span>
+          </div>
         </div>
-        <!-- 最大失败次数 -->
-        <div class="mb-6">
-          <label
-            for="MAX_FAILURES"
-            class="block font-semibold mb-2 text-gray-700"
-            >最大失败次数
-            <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="API密钥失败后标记为无效的次数"></i>
-          </label>
-          <input
-            type="number"
-            id="MAX_FAILURES"
-            name="MAX_FAILURES"
-            min="1"
-            max="100"
-            class="w-full px-4 py-3 rounded-lg form-input-themed"
-          />
-        </div>
+          </div>
+        </details>
+        <details class="settings-details">
+          <summary>
+            <span><i class="fas fa-key mr-2"></i>Key 行为</span>
+            <span class="flex items-center gap-3 text-sm font-normal text-gray-500">
+              路由、失败阈值、冷却与重试
+              <i class="fas fa-chevron-down details-chevron"></i>
+            </span>
+          </summary>
+          <div class="settings-details-content">
+            <!-- 最大失败次数 -->
+            <div class="mb-6">
+              <label
+                for="MAX_FAILURES"
+                class="block font-semibold mb-2 text-gray-700"
+                >Key 连续失败禁用阈值
+                <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="同一个 Key 连续失败达到该次数后会被标记为无效"></i>
+              </label>
+              <input
+                type="number"
+                id="MAX_FAILURES"
+                name="MAX_FAILURES"
+                min="1"
+                max="100"
+                class="w-full px-4 py-3 rounded-lg form-input-themed"
+              />
+            </div>
 
-        <!-- Key 路由策略 -->
-        <div class="mb-6">
-          <label
-            for="KEY_ROUTING_STRATEGY"
-            class="block font-semibold mb-2 text-gray-700"
-            >Key 路由策略
-            <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="负载均衡按顺序轮询；加权平均按 Key 权重平滑分配；单 Key 用尽后切换会固定使用当前 Key，直到限流、冷却、禁用或持续失败"></i>
-          </label>
-          <select
-            id="KEY_ROUTING_STRATEGY"
-            name="KEY_ROUTING_STRATEGY"
-            class="w-full px-4 py-3 rounded-lg form-input-themed"
-          >
-            <option value="load_balance">负载均衡（顺序轮询）</option>
-            <option value="weighted">加权平均（按 Key 权重）</option>
-            <option value="single_key_exhausted">单 Key 用尽后切换</option>
-          </select>
-        </div>
+            <!-- Key 路由策略 -->
+            <div class="mb-6">
+              <label
+                for="KEY_ROUTING_STRATEGY"
+                class="block font-semibold mb-2 text-gray-700"
+                >Key 路由策略
+                <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="负载均衡按顺序轮询；加权平均按 Key 权重平滑分配；单 Key 用尽后切换会固定使用当前 Key，直到限流、冷却、禁用或持续失败"></i>
+              </label>
+              <select
+                id="KEY_ROUTING_STRATEGY"
+                name="KEY_ROUTING_STRATEGY"
+                class="w-full px-4 py-3 rounded-lg form-input-themed"
+              >
+                <option value="load_balance">负载均衡（顺序轮询）</option>
+                <option value="weighted">加权平均（按 Key 权重）</option>
+                <option value="single_key_exhausted">单 Key 用尽后切换</option>
+              </select>
+            </div>
 
-        <!-- Key 权重 -->
-        <div class="mb-6">
-          <label
-            for="API_KEY_WEIGHTS"
-            class="block font-semibold mb-2 text-gray-700"
-            >Key 权重
-            <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="仅加权平均策略使用。未配置的 Key 默认权重为 1，权重范围为 1-1000"></i>
-          </label>
-          <div
-            class="bg-white rounded-lg border border-gray-200 p-4 mb-2 space-y-3"
-            id="API_KEY_WEIGHTS_container"
-            style="
-              background-color: rgba(255, 255, 255, 0.95);
-              border: 1px solid rgba(0, 0, 0, 0.12);
-              color: #374151;
-            "
-          >
-            <div class="text-gray-500 text-sm italic">
-              未配置权重的 Key 使用默认权重 1。
+            <!-- Key 权重 -->
+            <div
+              class="mb-6 setting-dependent"
+              data-setting-dependent="KEY_ROUTING_STRATEGY"
+              data-setting-values="weighted"
+            >
+              <label
+                for="API_KEY_WEIGHTS"
+                class="block font-semibold mb-2 text-gray-700"
+                >Key 权重
+                <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="仅加权平均策略使用。未配置的 Key 默认权重为 1，权重范围为 1-1000"></i>
+              </label>
+              <div
+                class="bg-white rounded-lg border border-gray-200 p-4 mb-2 space-y-3"
+                id="API_KEY_WEIGHTS_container"
+                style="
+                  background-color: rgba(255, 255, 255, 0.95);
+                  border: 1px solid rgba(0, 0, 0, 0.12);
+                  color: #374151;
+                "
+              >
+                <div class="text-gray-500 text-sm italic">
+                  未配置权重的 Key 使用默认权重 1。
+                </div>
+              </div>
+              <div class="flex justify-end">
+                <button
+                  type="button"
+                  class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center gap-2"
+                  id="addApiKeyWeightBtn"
+                >
+                  <i class="fas fa-plus"></i> 添加权重
+                </button>
+              </div>
+            </div>
+
+            <!-- 请求超时时间 -->
+            <div class="mb-6">
+              <label for="TIME_OUT" class="block font-semibold mb-2 text-gray-700"
+                >请求超时时间（秒）
+                <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="API请求的超时时间"></i>
+              </label>
+              <input
+                type="number"
+                id="TIME_OUT"
+                name="TIME_OUT"
+                min="1"
+                max="600"
+                class="w-full px-4 py-3 rounded-lg form-input-themed"
+              />
+            </div>
+
+            <!-- 限流冷却时间 -->
+            <div class="mb-6">
+              <label
+                for="KEY_COOLDOWN_SECONDS"
+                class="block font-semibold mb-2 text-gray-700"
+                >限流冷却时间（秒）
+                <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="Key 触发 429 限流后暂时停止使用的时长；上游返回 Retry-After 时优先采用上游值"></i>
+              </label>
+              <input
+                type="number"
+                id="KEY_COOLDOWN_SECONDS"
+                name="KEY_COOLDOWN_SECONDS"
+                min="0"
+                max="86400"
+                class="w-full px-4 py-3 rounded-lg form-input-themed"
+              />
+            </div>
+
+            <!-- 服务端错误冷却时间 -->
+            <div class="mb-6">
+              <label
+                for="KEY_SERVER_ERROR_COOLDOWN_SECONDS"
+                class="block font-semibold mb-2 text-gray-700"
+                >服务端错误冷却时间（秒）
+                <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="网络错误或上游 5xx 后暂时停止使用该 Key 的时长"></i>
+              </label>
+              <input
+                type="number"
+                id="KEY_SERVER_ERROR_COOLDOWN_SECONDS"
+                name="KEY_SERVER_ERROR_COOLDOWN_SECONDS"
+                min="0"
+                max="3600"
+                class="w-full px-4 py-3 rounded-lg form-input-themed"
+              />
+            </div>
+
+            <!-- 最大重试次数 -->
+            <div class="mb-6">
+              <label
+                for="MAX_RETRIES"
+                class="block font-semibold mb-2 text-gray-700"
+                >单次请求最大重试次数
+                <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="一次客户端请求遇到可重试错误时，最多切换 Key 重试的次数"></i>
+              </label>
+              <input
+                type="number"
+                id="MAX_RETRIES"
+                name="MAX_RETRIES"
+                min="1"
+                max="10"
+                class="w-full px-4 py-3 rounded-lg form-input-themed"
+              />
             </div>
           </div>
-          <div class="flex justify-end">
-            <button
-              type="button"
-              class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center gap-2"
-              id="addApiKeyWeightBtn"
-            >
-              <i class="fas fa-plus"></i> 添加权重
-            </button>
-          </div>
-        </div>
-
-        <!-- 请求超时时间 -->
-        <div class="mb-6">
-          <label for="TIME_OUT" class="block font-semibold mb-2 text-gray-700"
-            >请求超时时间（秒）
-            <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="API请求的超时时间"></i>
-          </label>
-          <input
-            type="number"
-            id="TIME_OUT"
-            name="TIME_OUT"
-            min="1"
-            max="600"
-            class="w-full px-4 py-3 rounded-lg form-input-themed"
-          />
-        </div>
-
-        <!-- 最大重试次数 -->
-        <div class="mb-6">
-          <label
-            for="MAX_RETRIES"
-            class="block font-semibold mb-2 text-gray-700"
-            >最大重试次数
-            <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="API请求失败后的最大重试次数"></i>
-          </label>
-          <input
-            type="number"
-            id="MAX_RETRIES"
-            name="MAX_RETRIES"
-            min="0"
-            max="10"
-            class="w-full px-4 py-3 rounded-lg form-input-themed"
-          />
-        </div>
+        </details>
+        <details class="settings-details">
+          <summary>
+            <span><i class="fas fa-route mr-2"></i>出站代理</span>
+            <span class="flex items-center gap-3 text-sm font-normal text-gray-500">
+              代理池与固定代理策略
+              <i class="fas fa-chevron-down details-chevron"></i>
+            </span>
+          </summary>
+          <div class="settings-details-content">
         <!-- 代理服务器列表 -->
         <div class="mb-6">
           <label for="PROXIES" class="block font-semibold mb-2 text-gray-700"
@@ -1388,6 +1432,8 @@ endblock %} {% block head_extra_styles %}
             </div>
           </div>
         </div>
+          </div>
+        </details>
       </div>
 
       <!-- 模型相关配置 -->
@@ -1419,96 +1465,6 @@ endblock %} {% block head_extra_styles %}
               data-target-input-id="TEST_MODEL"
             >
               <i class="fas fa-list-ul"></i>
-            </button>
-          </div>
-        </div>
-
-        <!-- 图像模型列表 -->
-        <div class="mb-6">
-          <label
-            for="IMAGE_MODELS"
-            class="block font-semibold mb-2 text-gray-700"
-            >图像模型列表
-            <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="支持图像处理的模型列表"></i>
-          </label>
-          <div class="array-container" id="IMAGE_MODELS_container">
-            <!-- 数组项将在这里动态添加 -->
-          </div>
-          <div class="flex justify-end gap-2 mt-2">
-            <button
-              type="button"
-              title="从列表选择模型添加到下方"
-              class="model-helper-trigger-btn p-2 rounded-md text-violet-300 hover:bg-violet-700 transition-colors"
-              data-target-array-key="IMAGE_MODELS"
-            >
-              <i class="fas fa-list-ul"></i>
-            </button>
-            <button
-              type="button"
-              class="bg-violet-600 hover:bg-violet-700 text-white px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center gap-2"
-              onclick="addArrayItem('IMAGE_MODELS')"
-            >
-              <i class="fas fa-plus"></i> 添加模型
-            </button>
-          </div>
-        </div>
-
-        <!-- 搜索模型列表 -->
-        <div class="mb-6">
-          <label
-            for="SEARCH_MODELS"
-            class="block font-semibold mb-2 text-gray-700"
-            >搜索模型列表
-            <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="支持搜索功能的模型列表"></i>
-          </label>
-          <div class="array-container" id="SEARCH_MODELS_container">
-            <!-- 数组项将在这里动态添加 -->
-          </div>
-          <div class="flex justify-end gap-2 mt-2">
-            <button
-              type="button"
-              title="从列表选择模型添加到下方"
-              class="model-helper-trigger-btn p-2 rounded-md text-violet-300 hover:bg-violet-700 transition-colors"
-              data-target-array-key="SEARCH_MODELS"
-            >
-              <i class="fas fa-list-ul"></i>
-            </button>
-            <button
-              type="button"
-              class="bg-violet-600 hover:bg-violet-700 text-white px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center gap-2"
-              onclick="addArrayItem('SEARCH_MODELS')"
-            >
-              <i class="fas fa-plus"></i> 添加模型
-            </button>
-          </div>
-        </div>
-
-        <!-- 过滤模型列表 -->
-        <div class="mb-6">
-          <label
-            for="FILTERED_MODELS"
-            class="block font-semibold mb-2 text-gray-700"
-            >过滤模型列表
-            <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="需要过滤的模型列表"></i>
-          </label>
-          <div class="array-container" id="FILTERED_MODELS_container">
-            <!-- 数组项将在这里动态添加 -->
-          </div>
-          <div class="flex justify-end gap-2 mt-2">
-            <button
-              type="button"
-              title="从列表选择模型添加到下方"
-              class="model-helper-trigger-btn p-2 rounded-md text-violet-300 hover:bg-violet-700 transition-colors"
-              data-target-array-key="FILTERED_MODELS"
-            >
-              <i class="fas fa-list-ul"></i>
-            </button>
-            <button
-              type="button"
-              class="bg-violet-600 hover:bg-violet-700 text-white px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center gap-2"
-              onclick="addArrayItem('FILTERED_MODELS')"
-            >
-              <i class="fas fa-plus"></i> 添加模型
             </button>
           </div>
         </div>
@@ -1574,292 +1530,412 @@ endblock %} {% block head_extra_styles %}
           </div>
         </div>
 
-        {#
-        <!-- 免费层模型过滤 -->
-        <div class="mb-6">
-          <div class="flex items-center justify-between">
-            <label
-              for="FREE_TIER_MODEL_FILTER_ENABLED"
-              class="font-semibold text-gray-700"
-              >启用免费层模型过滤
-              <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="Gemini 模型列表接口不返回账户层级或 0/0 配额，因此启用后仅保留下方白名单中的模型，并拒绝直接请求白名单外模型"></i>
-            </label>
-            <div
-              class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in"
-            >
-              <input
-                type="checkbox"
-                name="FREE_TIER_MODEL_FILTER_ENABLED"
-                id="FREE_TIER_MODEL_FILTER_ENABLED"
-                class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer"
-              />
+        <details class="settings-details" id="model-capabilities-details">
+          <summary>
+            <span><i class="fas fa-puzzle-piece mr-2"></i>模型能力与兼容性</span>
+            <span class="flex items-center gap-3 text-sm font-normal text-gray-500">
+              工具、上下文、思考与安全策略
+              <i class="fas fa-chevron-down details-chevron"></i>
+            </span>
+          </summary>
+          <div class="settings-details-content">
+            <p class="text-sm text-gray-500 mb-4">
+              以下列表决定模型后缀和功能路由，不会直接改变模型可见性。
+            </p>
+
+            <div class="mb-6">
               <label
-                for="FREE_TIER_MODEL_FILTER_ENABLED"
-                class="toggle-label block overflow-hidden h-6 rounded-full bg-gray-300 cursor-pointer"
-              ></label>
+                for="IMAGE_MODELS"
+                class="block font-semibold mb-2 text-gray-700"
+                >图像能力模型
+                <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="允许通过模型后缀或路由使用图像能力的模型"></i>
+              </label>
+              <div class="array-container" id="IMAGE_MODELS_container">
+                <!-- 数组项将在这里动态添加 -->
+              </div>
+              <div class="flex justify-end gap-2 mt-2">
+                <button
+                  type="button"
+                  title="从列表选择模型添加到下方"
+                  class="model-helper-trigger-btn p-2 rounded-md text-violet-300 hover:bg-violet-700 transition-colors"
+                  data-target-array-key="IMAGE_MODELS"
+                >
+                  <i class="fas fa-list-ul"></i>
+                </button>
+                <button
+                  type="button"
+                  class="bg-violet-600 hover:bg-violet-700 text-white px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center gap-2"
+                  onclick="addArrayItem('IMAGE_MODELS')"
+                >
+                  <i class="fas fa-plus"></i> 添加模型
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
 
-        <!-- 免费层模型白名单 -->
-        <div class="mb-6">
-          <label
-            for="FREE_TIER_MODELS"
-            class="block font-semibold mb-2 text-gray-700"
-            >免费层模型白名单
-            <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="启用免费层过滤后，仅这些基础模型及其衍生模型可用"></i>
-          </label>
-          <div class="array-container" id="FREE_TIER_MODELS_container">
-            <!-- 数组项将在这里动态添加 -->
-          </div>
-          <div class="flex justify-end gap-2 mt-2">
-            <button
-              type="button"
-              title="从列表选择模型添加到下方"
-              class="model-helper-trigger-btn p-2 rounded-md text-violet-300 hover:bg-violet-700 transition-colors"
-              data-target-array-key="FREE_TIER_MODELS"
-            >
-              <i class="fas fa-list-ul"></i>
-            </button>
-            <button
-              type="button"
-              class="bg-violet-600 hover:bg-violet-700 text-white px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center gap-2"
-              onclick="addArrayItem('FREE_TIER_MODELS')"
-            >
-              <i class="fas fa-plus"></i> 添加模型
-            </button>
-          </div>
-        </div>
-        #}
-
-        <!-- 启用代码执行工具 -->
-        <div class="mb-6">
-          <div class="flex items-center justify-between">
-            <label
-              for="TOOLS_CODE_EXECUTION_ENABLED"
-              class="font-semibold text-gray-700"
-              >启用代码执行工具</label
-            >
-            <div
-              class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in"
-            >
-              <input
-                type="checkbox"
-                name="TOOLS_CODE_EXECUTION_ENABLED"
-                id="TOOLS_CODE_EXECUTION_ENABLED"
-                class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer"
-              />
+            <div class="mb-6">
               <label
-                for="TOOLS_CODE_EXECUTION_ENABLED"
-                class="toggle-label block overflow-hidden h-6 rounded-full bg-gray-300 cursor-pointer"
-              ></label>
+                for="SEARCH_MODELS"
+                class="block font-semibold mb-2 text-gray-700"
+                >搜索能力模型
+                <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="允许通过模型后缀或路由使用搜索能力的模型"></i>
+              </label>
+              <div class="array-container" id="SEARCH_MODELS_container">
+                <!-- 数组项将在这里动态添加 -->
+              </div>
+              <div class="flex justify-end gap-2 mt-2">
+                <button
+                  type="button"
+                  title="从列表选择模型添加到下方"
+                  class="model-helper-trigger-btn p-2 rounded-md text-violet-300 hover:bg-violet-700 transition-colors"
+                  data-target-array-key="SEARCH_MODELS"
+                >
+                  <i class="fas fa-list-ul"></i>
+                </button>
+                <button
+                  type="button"
+                  class="bg-violet-600 hover:bg-violet-700 text-white px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center gap-2"
+                  onclick="addArrayItem('SEARCH_MODELS')"
+                >
+                  <i class="fas fa-plus"></i> 添加模型
+                </button>
+              </div>
+            </div>
+
+            <div class="mb-6">
+              <div class="flex items-center justify-between">
+                <label
+                  for="TOOLS_CODE_EXECUTION_ENABLED"
+                  class="font-semibold text-gray-700"
+                  >启用代码执行工具</label
+                >
+                <div
+                  class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in"
+                >
+                  <input
+                    type="checkbox"
+                    name="TOOLS_CODE_EXECUTION_ENABLED"
+                    id="TOOLS_CODE_EXECUTION_ENABLED"
+                    class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer"
+                  />
+                  <label
+                    for="TOOLS_CODE_EXECUTION_ENABLED"
+                    class="toggle-label block overflow-hidden h-6 rounded-full bg-gray-300 cursor-pointer"
+                  ></label>
+                </div>
+              </div>
+              <div class="warning-text">
+                <i class="fas fa-exclamation-triangle"></i>
+                <span>代码执行与大多数函数调用工具冲突，非必要不要开启。</span>
+              </div>
+            </div>
+
+            <details class="settings-details">
+              <summary>
+                <span><i class="fas fa-link mr-2"></i>网址上下文</span>
+                <span class="flex items-center gap-3 text-sm font-normal text-gray-500">
+                  网页读取与适用模型
+                  <i class="fas fa-chevron-down details-chevron"></i>
+                </span>
+              </summary>
+              <div class="settings-details-content">
+                <div class="mb-6 flex items-center justify-between">
+                  <label
+                    for="URL_CONTEXT_ENABLED"
+                    class="font-semibold text-gray-700"
+                    >启用网址上下文</label
+                  >
+                  <div
+                    class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in"
+                  >
+                    <input
+                      type="checkbox"
+                      name="URL_CONTEXT_ENABLED"
+                      id="URL_CONTEXT_ENABLED"
+                      class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer"
+                    />
+                    <label
+                      for="URL_CONTEXT_ENABLED"
+                      class="toggle-label block overflow-hidden h-6 rounded-full bg-gray-300 cursor-pointer"
+                    ></label>
+                  </div>
+                </div>
+
+                <div
+                  class="mb-6 setting-dependent"
+                  data-setting-dependent="URL_CONTEXT_ENABLED"
+                >
+                  <label
+                    for="URL_CONTEXT_MODELS"
+                    class="block font-semibold mb-2 text-gray-700"
+                    >网址上下文模型
+                    <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="允许使用网址上下文功能的模型"></i>
+                  </label>
+                  <div class="array-container" id="URL_CONTEXT_MODELS_container">
+                    <!-- 数组项将在这里动态添加 -->
+                  </div>
+                  <div class="flex justify-end gap-2 mt-2">
+                    <button
+                      type="button"
+                      title="从列表选择模型添加到下方"
+                      class="model-helper-trigger-btn p-2 rounded-md text-violet-300 hover:bg-violet-700 transition-colors"
+                      data-target-array-key="URL_CONTEXT_MODELS"
+                    >
+                      <i class="fas fa-list-ul"></i>
+                    </button>
+                    <button
+                      type="button"
+                      class="bg-violet-600 hover:bg-violet-700 text-white px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center gap-2"
+                      onclick="addArrayItem('URL_CONTEXT_MODELS')"
+                    >
+                      <i class="fas fa-plus"></i> 添加模型
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <details class="settings-details">
+              <summary>
+                <span><i class="fas fa-brain mr-2"></i>思考模型</span>
+                <span class="flex items-center gap-3 text-sm font-normal text-gray-500">
+                  模型列表与预算映射
+                  <i class="fas fa-chevron-down details-chevron"></i>
+                </span>
+              </summary>
+              <div class="settings-details-content">
+                <div class="mb-6">
+                  <label
+                    for="THINKING_MODELS"
+                    class="block font-semibold mb-2 text-gray-700"
+                    >思考模型列表
+                    <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="需要使用思考预算配置的模型列表"></i>
+                  </label>
+                  <div class="array-container" id="THINKING_MODELS_container">
+                    <!-- 数组项将在这里动态添加 -->
+                  </div>
+                  <div class="flex justify-end gap-2 mt-2">
+                    <button
+                      type="button"
+                      title="从列表选择模型添加到下方"
+                      class="model-helper-trigger-btn p-2 rounded-md text-violet-300 hover:bg-violet-700 transition-colors"
+                      data-target-array-key="THINKING_MODELS"
+                    >
+                      <i class="fas fa-list-ul"></i>
+                    </button>
+                    <button
+                      type="button"
+                      class="bg-violet-600 hover:bg-violet-700 text-white px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center gap-2"
+                      onclick="addArrayItem('THINKING_MODELS')"
+                    >
+                      <i class="fas fa-plus"></i> 添加模型
+                    </button>
+                  </div>
+                </div>
+
+                <div class="mb-6">
+                  <label
+                    for="THINKING_BUDGET_MAP"
+                    class="block font-semibold mb-2 text-gray-700"
+                    >思考预算映射
+                    <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="为每个思考模型设置预算。-1 表示自动，最大值为 32767"></i>
+                  </label>
+                  <div
+                    class="bg-white rounded-lg border border-gray-200 p-4 mb-2 space-y-3"
+                    id="THINKING_BUDGET_MAP_container"
+                    style="
+                      background-color: rgba(255, 255, 255, 0.95);
+                      border: 1px solid rgba(0, 0, 0, 0.12);
+                      color: #374151;
+                    "
+                  >
+                    <div class="text-gray-500 text-sm italic">
+                      请先添加思考模型，预算项会自动关联。
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </details>
+
+            <details class="settings-details">
+              <summary>
+                <span><i class="fas fa-shield-alt mr-2"></i>安全过滤</span>
+                <span class="flex items-center gap-3 text-sm font-normal text-gray-500">
+                  Safety Settings
+                  <i class="fas fa-chevron-down details-chevron"></i>
+                </span>
+              </summary>
+              <div class="settings-details-content">
+                <div class="mb-6">
+                  <label
+                    for="SAFETY_SETTINGS"
+                    class="block font-semibold mb-2 text-gray-700"
+                    >安全设置
+                    <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="配置模型的安全过滤级别，例如 HARM_CATEGORY_HARASSMENT: BLOCK_NONE"></i>
+                  </label>
+                  <div
+                    class="bg-white rounded-lg border border-gray-200 p-4 mb-2 space-y-3"
+                    id="SAFETY_SETTINGS_container"
+                    style="
+                      background-color: rgba(255, 255, 255, 0.95);
+                      border: 1px solid rgba(0, 0, 0, 0.12);
+                      color: #374151;
+                    "
+                  >
+                    <div class="text-gray-500 text-sm italic">
+                      定义模型的安全过滤阈值。
+                    </div>
+                  </div>
+                  <div class="flex justify-end">
+                    <button
+                      type="button"
+                      class="bg-violet-600 hover:bg-violet-700 text-white px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center gap-2"
+                      id="addSafetySettingBtn"
+                    >
+                      <i class="fas fa-plus"></i> 添加安全设置
+                    </button>
+                  </div>
+                  <div class="warning-text">
+                    <i class="fas fa-exclamation-triangle"></i>
+                    <span>其他值可能影响输出速度，非必要不要修改。</span>
+                  </div>
+                </div>
+              </div>
+            </details>
+          </div>
+        </details>
+
+        <details class="settings-details" id="response-display-details">
+          <summary>
+            <span><i class="fas fa-eye mr-2"></i>响应展示</span>
+            <span class="flex items-center gap-3 text-sm font-normal text-gray-500">
+              搜索链接与思考过程
+              <i class="fas fa-chevron-down details-chevron"></i>
+            </span>
+          </summary>
+          <div class="settings-details-content">
+            <div class="mb-6 flex items-center justify-between">
+              <label for="SHOW_SEARCH_LINK" class="font-semibold text-gray-700"
+                >显示搜索链接</label
+              >
+              <div
+                class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in"
+              >
+                <input
+                  type="checkbox"
+                  name="SHOW_SEARCH_LINK"
+                  id="SHOW_SEARCH_LINK"
+                  class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer"
+                />
+                <label
+                  for="SHOW_SEARCH_LINK"
+                  class="toggle-label block overflow-hidden h-6 rounded-full bg-gray-300 cursor-pointer"
+                ></label>
+              </div>
+            </div>
+
+            <div class="mb-6 flex items-center justify-between">
+              <label
+                for="SHOW_THINKING_PROCESS"
+                class="font-semibold text-gray-700"
+                >显示思考过程</label
+              >
+              <div
+                class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in"
+              >
+                <input
+                  type="checkbox"
+                  name="SHOW_THINKING_PROCESS"
+                  id="SHOW_THINKING_PROCESS"
+                  class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer"
+                />
+                <label
+                  for="SHOW_THINKING_PROCESS"
+                  class="toggle-label block overflow-hidden h-6 rounded-full bg-gray-300 cursor-pointer"
+                ></label>
+              </div>
             </div>
           </div>
-          <div class="warning-text">
-            <i class="fas fa-exclamation-triangle"></i>
-            <span>启用代码执行工具与大多数工具调用冲突，不建议开启</span>
-          </div>
-        </div>
+        </details>
 
-        <!-- 启用网址上下文 -->
-        <div class="mb-6 flex items-center justify-between">
-          <label for="URL_CONTEXT_ENABLED" class="font-semibold text-gray-700"
-            >启用网址上下文</label
-          >
-          <div
-            class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in"
-          >
-            <input
-              type="checkbox"
-              name="URL_CONTEXT_ENABLED"
-              id="URL_CONTEXT_ENABLED"
-              class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer"
-            />
-            <label
-              for="URL_CONTEXT_ENABLED"
-              class="toggle-label block overflow-hidden h-6 rounded-full bg-gray-300 cursor-pointer"
-            ></label>
-          </div>
-        </div>
-
-        <!-- 网址上下文模型列表 -->
-        <div class="mb-6">
-          <label
-            for="URL_CONTEXT_MODELS"
-            class="block font-semibold mb-2 text-gray-700"
-            >网址上下文模型列表
-            <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="支持网址上下文功能的模型列表"></i>
-          </label>
-          <div class="array-container" id="URL_CONTEXT_MODELS_container">
-            <!-- 数组项将在这里动态添加 -->
-          </div>
-          <div class="flex justify-end gap-2 mt-2">
-            <button
-              type="button"
-              title="从列表选择模型添加到下方"
-              class="model-helper-trigger-btn p-2 rounded-md text-violet-300 hover:bg-violet-700 transition-colors"
-              data-target-array-key="URL_CONTEXT_MODELS"
-            >
-              <i class="fas fa-list-ul"></i>
-            </button>
-            <button
-              type="button"
-              class="bg-violet-600 hover:bg-violet-700 text-white px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center gap-2"
-              onclick="addArrayItem('URL_CONTEXT_MODELS')"
-            >
-              <i class="fas fa-plus"></i> 添加模型
-            </button>
-          </div>
-        </div>
-
-        <!-- 显示搜索链接 -->
-        <div class="mb-6 flex items-center justify-between">
-          <label for="SHOW_SEARCH_LINK" class="font-semibold text-gray-700"
-            >显示搜索链接</label
-          >
-          <div
-            class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in"
-          >
-            <input
-              type="checkbox"
-              name="SHOW_SEARCH_LINK"
-              id="SHOW_SEARCH_LINK"
-              class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer"
-            />
-            <label
-              for="SHOW_SEARCH_LINK"
-              class="toggle-label block overflow-hidden h-6 rounded-full bg-gray-300 cursor-pointer"
-            ></label>
-          </div>
-        </div>
-
-        <!-- 显示思考过程 -->
-        <div class="mb-6 flex items-center justify-between">
-          <label for="SHOW_THINKING_PROCESS" class="font-semibold text-gray-700"
-            >显示思考过程</label
-          >
-          <div
-            class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in"
-          >
-            <input
-              type="checkbox"
-              name="SHOW_THINKING_PROCESS"
-              id="SHOW_THINKING_PROCESS"
-              class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer"
-            />
-            <label
-              for="SHOW_THINKING_PROCESS"
-              class="toggle-label block overflow-hidden h-6 rounded-full bg-gray-300 cursor-pointer"
-            ></label>
-          </div>
-        </div>
-
-        <!-- 思考模型列表 -->
-        <div class="mb-6">
-          <label
-            for="THINKING_MODELS"
-            class="block font-semibold mb-2 text-gray-700"
-            >思考模型列表
-            <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="用于思考过程的模型列表"></i>
-          </label>
-          <div class="array-container" id="THINKING_MODELS_container">
-            <!-- 数组项将在这里动态添加 -->
-          </div>
-          <div class="flex justify-end gap-2 mt-2">
-            <button
-              type="button"
-              title="从列表选择模型添加到下方"
-              class="model-helper-trigger-btn p-2 rounded-md text-violet-300 hover:bg-violet-700 transition-colors"
-              data-target-array-key="THINKING_MODELS"
-            >
-              <i class="fas fa-list-ul"></i>
-            </button>
-            <button
-              type="button"
-              class="bg-violet-600 hover:bg-violet-700 text-white px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center gap-2"
-              onclick="addArrayItem('THINKING_MODELS')"
-            >
-              <i class="fas fa-plus"></i> 添加模型
-            </button>
-          </div>
-        </div>
-
-        <!-- 思考模型预算映射 -->
-        <div class="mb-6">
-          <label
-            for="THINKING_BUDGET_MAP"
-            class="block font-semibold mb-2 text-gray-700"
-            >思考模型预算映射
-            <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="为每个思考模型设置预算（-1为auto，最大值32767），此项与上方模型列表自动关联"></i>
-          </label>
-          <div
-            class="bg-white rounded-lg border border-gray-200 p-4 mb-2 space-y-3"
-            id="THINKING_BUDGET_MAP_container"
-            style="
-              background-color: rgba(255, 255, 255, 0.95);
-              border: 1px solid rgba(0, 0, 0, 0.12);
-              color: #374151;
-            "
-          >
-            <!-- 键值对将在这里动态添加 -->
-            <div class="text-gray-500 text-sm italic">
-              请先在上方添加思考模型，然后在此处配置预算。
+        <details class="settings-details">
+          <summary>
+            <span><i class="fas fa-filter mr-2"></i>旧版过滤规则</span>
+            <span class="flex items-center gap-3 text-sm font-normal text-gray-500">
+              FILTERED_MODELS，优先级高于可见性勾选
+              <i class="fas fa-chevron-down details-chevron"></i>
+            </span>
+          </summary>
+          <div class="settings-details-content">
+            <div class="warning-text">
+              <i class="fas fa-exclamation-triangle"></i>
+              <span
+                >该列表用于兼容旧部署。被这里命中的模型会始终拦截，模型可见性面板无法覆盖。</span
+              >
+            </div>
+            <div class="mb-6">
+              <label
+                for="FILTERED_MODELS"
+                class="block font-semibold mb-2 text-gray-700"
+                >强制过滤模型
+                <i
+                  class="fas fa-question-circle text-gray-400 ml-1 cursor-help"
+                  title="需要强制拦截的模型列表；新部署建议优先使用模型可见性面板"
+                ></i>
+              </label>
+              <div class="array-container" id="FILTERED_MODELS_container">
+                <!-- 数组项将在这里动态添加 -->
+              </div>
+              <div class="flex justify-end gap-2 mt-2">
+                <button
+                  type="button"
+                  title="从列表选择模型添加到下方"
+                  class="model-helper-trigger-btn p-2 rounded-md text-violet-300 hover:bg-violet-700 transition-colors"
+                  data-target-array-key="FILTERED_MODELS"
+                >
+                  <i class="fas fa-list-ul"></i>
+                </button>
+                <button
+                  type="button"
+                  class="bg-violet-600 hover:bg-violet-700 text-white px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center gap-2"
+                  onclick="addArrayItem('FILTERED_MODELS')"
+                >
+                  <i class="fas fa-plus"></i> 添加模型
+                </button>
+              </div>
             </div>
           </div>
-          <!-- 移除添加预算映射按钮 -->
-          <!-- <div class="flex justify-end">
-                            <button type="button" class="bg-primary-600 hover:bg-primary-700 text-white px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center gap-2" id="addBudgetMapItemBtn">
-                                <i class="fas fa-plus"></i> 添加预算映射
-                            </button>
-                        </div> -->
-        </div>
-        <!-- 安全设置 -->
-        <div class="mb-6">
-          <label
-            for="SAFETY_SETTINGS"
-            class="block font-semibold mb-2 text-gray-700"
-            >安全设置 (Safety Settings)
-            <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="配置模型的安全过滤级别，例如 HARM_CATEGORY_HARASSMENT: BLOCK_NONE"></i>
-          </label>
-          <div
-            class="bg-white rounded-lg border border-gray-200 p-4 mb-2 space-y-3"
-            id="SAFETY_SETTINGS_container"
-            style="
-              background-color: rgba(255, 255, 255, 0.95);
-              border: 1px solid rgba(0, 0, 0, 0.12);
-              color: #374151;
-            "
-          >
-            <!-- 安全设置项将在这里动态添加 -->
-            <div class="text-gray-500 text-sm italic">
-              定义模型的安全过滤阈值。
-            </div>
-          </div>
-          <div class="flex justify-end">
-            <button
-              type="button"
-              class="bg-violet-600 hover:bg-violet-700 text-white px-4 py-2 rounded-lg font-medium transition-all duration-200 flex items-center gap-2"
-              id="addSafetySettingBtn"
-            >
-              <i class="fas fa-plus"></i> 添加安全设置
-            </button>
-          </div>
-          <div class="warning-text">
-            <i class="fas fa-exclamation-triangle"></i>
-            <span
-              >建议设置成OFF，其他值会影响输出速度，非必要不要随便改动。</span
-            >
-          </div>
-        </div>
+        </details>
       </div>
 
-      <!-- TTS配置 -->
-      <div class="config-section" id="tts-section">
+      <!-- 高级设置 -->
+      <div class="config-section" id="advanced-section" data-tab="advanced">
         <h2
           class="text-xl font-bold mb-6 pb-3 border-b flex items-center gap-2 text-gray-800 border-violet-300 border-opacity-30"
         >
-          <i class="fas fa-volume-up text-violet-400"></i> TTS 相关配置
+          <i class="fas fa-sliders-h text-violet-400"></i> 高级设置
         </h2>
+
+        <div class="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 mb-6 text-sm text-blue-900">
+          <div class="font-semibold mb-1">
+            <i class="fas fa-info-circle mr-2"></i>配置生效说明
+          </div>
+          <div class="space-y-1 text-blue-800">
+            <p>Key 路由和定时任务保存后立即重载。</p>
+            <p>出站代理、自定义 Header 与超时会在后续请求中生效。</p>
+            <p>数据库连接属于部署级配置，修改后仍需重启服务。</p>
+          </div>
+        </div>
+
+      <!-- TTS配置 -->
+        <details class="settings-details" id="tts-section">
+          <summary>
+            <span><i class="fas fa-volume-up mr-2"></i>TTS 相关配置</span>
+            <span class="flex items-center gap-3 text-sm font-normal text-gray-500">
+              模型、音色与语速
+              <i class="fas fa-chevron-down details-chevron"></i>
+            </span>
+          </summary>
+          <div class="settings-details-content">
 
         <!-- TTS 模型 -->
         <div class="mb-6">
@@ -1943,15 +2019,19 @@ endblock %} {% block head_extra_styles %}
             <option value="fast">快</option>
           </select>
         </div>
-      </div>
+          </div>
+        </details>
 
       <!-- 图像生成相关配置 -->
-      <div class="config-section" id="image-section">
-        <h2
-          class="text-xl font-bold mb-6 pb-3 border-b flex items-center gap-2 text-gray-800 border-violet-300 border-opacity-30"
-        >
-          <i class="fas fa-image text-violet-400"></i> 图像生成配置
-        </h2>
+        <details class="settings-details" id="image-section">
+          <summary>
+            <span><i class="fas fa-image mr-2"></i>图像生成与图床上传</span>
+            <span class="flex items-center gap-3 text-sm font-normal text-gray-500">
+              生成模型、付费 Key 与存储提供商
+              <i class="fas fa-chevron-down details-chevron"></i>
+            </span>
+          </summary>
+          <div class="settings-details-content">
 
         <!-- 付费API密钥 -->
         <div class="mb-6">
@@ -1995,6 +2075,15 @@ endblock %} {% block head_extra_styles %}
           </div>
         </div>
 
+        <details class="settings-details">
+          <summary>
+            <span><i class="fas fa-cloud-upload-alt mr-2"></i>图床上传</span>
+            <span class="flex items-center gap-3 text-sm font-normal text-gray-500">
+              提供商与凭据
+              <i class="fas fa-chevron-down details-chevron"></i>
+            </span>
+          </summary>
+          <div class="settings-details-content">
         <!-- 上传提供商 -->
         <div class="mb-6">
           <label
@@ -2202,32 +2291,21 @@ endblock %} {% block head_extra_styles %}
             class="w-full px-4 py-3 rounded-lg form-input-themed"
           />
         </div>
-
-        <!-- OSS Internal Endpoint (可选) -->
-        <div class="mb-6 provider-config" data-provider="aliyun_oss">
-          <label
-            for="OSS_ENDPOINT_INNER"
-            class="block font-semibold mb-2 text-gray-700"
-            >OSS内网Endpoint（可选）
-            <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="阿里云OSS的内网Endpoint地址（可选）"></i>
-          </label>
-          <input
-            type="text"
-            id="OSS_ENDPOINT_INNER"
-            name="OSS_ENDPOINT_INNER"
-            placeholder="oss-cn-shanghai-internal.aliyuncs.com"
-            class="w-full px-4 py-3 rounded-lg form-input-themed"
-          />
-        </div>
-      </div>
+          </div>
+        </details>
+          </div>
+        </details>
 
       <!-- 流式输出优化配置 -->
-      <div class="config-section" id="stream-section">
-        <h2
-          class="text-xl font-bold mb-6 pb-3 border-b flex items-center gap-2 text-gray-800 border-violet-300 border-opacity-30"
-        >
-          <i class="fas fa-stream text-violet-400"></i> 流式输出相关配置
-        </h2>
+        <details class="settings-details" id="stream-section">
+          <summary>
+            <span><i class="fas fa-stream mr-2"></i>流式优化与假流式</span>
+            <span class="flex items-center gap-3 text-sm font-normal text-gray-500">
+              延迟、分块与连接保活
+              <i class="fas fa-chevron-down details-chevron"></i>
+            </span>
+          </summary>
+          <div class="settings-details-content">
 
         <!-- 启用流式输出优化 -->
         <div class="mb-6">
@@ -2258,6 +2336,10 @@ endblock %} {% block head_extra_styles %}
           </div>
         </div>
 
+        <div
+          class="setting-dependent"
+          data-setting-dependent="STREAM_OPTIMIZER_ENABLED"
+        >
         <!-- 最小延迟 -->
         <div class="mb-6">
           <label
@@ -2349,10 +2431,11 @@ endblock %} {% block head_extra_styles %}
             class="w-full px-4 py-3 rounded-lg form-input-themed"
           />
         </div>
+        </div>
 
         <!-- Fake Streaming Configuration -->
         <h3
-          class="text-lg font-semibold mb-4 pt-4 border-t border-violet-300 border-opacity-20 text-gray-200"
+            class="text-lg font-semibold mb-4 pt-4 border-t border-violet-300 border-opacity-20 text-gray-700"
         >
           <i class="fas fa-ghost text-violet-400"></i> 假流式配置 (Fake
           Streaming)
@@ -2381,7 +2464,10 @@ endblock %} {% block head_extra_styles %}
         </div>
 
         <!-- 假流式发送空数据的间隔时间 -->
-        <div class="mb-6">
+        <div
+          class="mb-6 setting-dependent"
+          data-setting-dependent="FAKE_STREAM_ENABLED"
+        >
           <label
             for="FAKE_STREAM_EMPTY_DATA_INTERVAL_SECONDS"
             class="block font-semibold mb-2 text-gray-700"
@@ -2398,15 +2484,19 @@ endblock %} {% block head_extra_styles %}
             class="w-full px-4 py-3 rounded-lg form-input-themed"
           />
         </div>
-      </div>
+          </div>
+        </details>
 
       <!-- 定时任务配置 -->
-      <div class="config-section" id="scheduler-section">
-        <h2
-          class="text-xl font-bold mb-6 pb-3 border-b flex items-center gap-2 text-gray-800 border-violet-300 border-opacity-30"
-        >
-          <i class="fas fa-clock text-violet-400"></i> 定时任务配置
-        </h2>
+        <details class="settings-details" id="scheduler-section">
+          <summary>
+            <span><i class="fas fa-clock mr-2"></i>Key 定时检查</span>
+            <span class="flex items-center gap-3 text-sm font-normal text-gray-500">
+              失效 Key 自动恢复检查
+              <i class="fas fa-chevron-down details-chevron"></i>
+            </span>
+          </summary>
+          <div class="settings-details-content">
 
         <!-- 检查间隔 -->
         <div class="mb-6">
@@ -2425,7 +2515,91 @@ endblock %} {% block head_extra_styles %}
             class="w-full px-4 py-3 rounded-lg form-input-themed"
           />
         </div>
+          </div>
+        </details>
 
+      <!-- Files API 配置 -->
+        <details class="settings-details" id="files-section">
+          <summary>
+            <span><i class="fas fa-folder-open mr-2"></i>Files API</span>
+            <span class="flex items-center gap-3 text-sm font-normal text-gray-500">
+              文件清理与用户隔离
+              <i class="fas fa-chevron-down details-chevron"></i>
+            </span>
+          </summary>
+          <div class="settings-details-content">
+            <div class="mb-6">
+              <div class="flex items-center justify-between">
+                <label
+                  for="FILES_CLEANUP_ENABLED"
+                  class="font-semibold text-gray-700"
+                  >启用文件自动清理
+                  <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="定期清理超过保留期限的上传文件"></i>
+                </label>
+                <div
+                  class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in"
+                >
+                  <input
+                    type="checkbox"
+                    name="FILES_CLEANUP_ENABLED"
+                    id="FILES_CLEANUP_ENABLED"
+                    class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer"
+                  />
+                  <label
+                    for="FILES_CLEANUP_ENABLED"
+                    class="toggle-label block overflow-hidden h-6 rounded-full bg-gray-300 cursor-pointer"
+                  ></label>
+                </div>
+              </div>
+            </div>
+
+            <div
+              class="mb-6 setting-dependent"
+              data-setting-dependent="FILES_CLEANUP_ENABLED"
+            >
+              <label
+                for="FILES_CLEANUP_INTERVAL_HOURS"
+                class="block font-semibold mb-2 text-gray-700"
+                >清理间隔（小时）
+                <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="文件过期清理任务的最小执行间隔，范围为 1-168 小时"></i>
+              </label>
+              <input
+                type="number"
+                id="FILES_CLEANUP_INTERVAL_HOURS"
+                name="FILES_CLEANUP_INTERVAL_HOURS"
+                min="1"
+                max="168"
+                step="1"
+                class="w-full px-4 py-3 rounded-lg form-input-themed"
+              />
+            </div>
+
+            <div class="mb-6">
+              <div class="flex items-center justify-between">
+                <label
+                  for="FILES_USER_ISOLATION_ENABLED"
+                  class="font-semibold text-gray-700"
+                  >启用用户文件隔离
+                  <i class="fas fa-question-circle text-gray-400 ml-1 cursor-help" title="按调用方 Token 隔离文件，用户只能访问自己上传的文件"></i>
+                </label>
+                <div
+                  class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in"
+                >
+                  <input
+                    type="checkbox"
+                    name="FILES_USER_ISOLATION_ENABLED"
+                    id="FILES_USER_ISOLATION_ENABLED"
+                    class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer"
+                  />
+                  <label
+                    for="FILES_USER_ISOLATION_ENABLED"
+                    class="toggle-label block overflow-hidden h-6 rounded-full bg-gray-300 cursor-pointer"
+                  ></label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </details>
       </div>
 
       <!-- 日志配置 -->
@@ -2480,6 +2654,16 @@ endblock %} {% block head_extra_styles %}
             </div>
           </div>
         </div>
+
+        <details class="settings-details">
+          <summary>
+            <span><i class="fas fa-broom mr-2"></i>日志自动清理</span>
+            <span class="flex items-center gap-3 text-sm font-normal text-gray-500">
+              错误日志与请求日志保留周期
+              <i class="fas fa-chevron-down details-chevron"></i>
+            </span>
+          </summary>
+          <div class="settings-details-content">
 
         <!-- 自动删除错误日志 -->
         <div class="mb-6">
@@ -2570,6 +2754,8 @@ endblock %} {% block head_extra_styles %}
             <option value="30">30 天</option>
           </select>
         </div>
+          </div>
+        </details>
       </div>
 
       <!-- Action Buttons -->
@@ -2833,9 +3019,12 @@ endblock %} {% block head_extra_styles %}
           &times;
         </button>
       </div>
-      <p class="text-gray-300 mb-6">
-        确定要重置所有配置吗？<br />这将恢复到默认值，此操作不可撤销。
-      </p>
+      <div class="text-gray-300 mb-6 space-y-2">
+        <p>确定要重置所有配置吗？</p>
+        <p>将恢复系统环境变量和 .env 中的值，系统环境变量优先。</p>
+        <p>数据库连接参数会保留；连接相关改动仍需重启服务。</p>
+        <p>这会覆盖数据库中的当前配置，操作不可撤销。</p>
+      </div>
       <div class="flex justify-end gap-3">
         <button
           type="button"
@@ -3088,113 +3277,4 @@ endblock %} {% block head_extra_styles %}
 
 {% endblock %} {% block body_scripts %}
 <script src="{{ static_url('js/config_editor.js') }}"></script>
-<!-- 增强下拉框样式和交互性 -->
-<script>
-  document.addEventListener("DOMContentLoaded", function () {
-    // 增强所有下拉框的交互性
-    const selects = document.querySelectorAll(".form-select-themed");
-
-    selects.forEach((select) => {
-      // 添加选择事件来应用选中效果
-      select.addEventListener("change", function () {
-        this.classList.add("selected");
-        // 设置微小的动画效果
-        this.style.transition = "all 0.2s ease";
-        this.style.transform = "scale(1.02)";
-        setTimeout(() => {
-          this.style.transform = "scale(1)";
-        }, 200);
-      });
-
-      // 添加焦点事件
-      select.addEventListener("focus", function () {
-        this.style.boxShadow = "0 0 0 3px rgba(216, 180, 254, 0.5)";
-      });
-
-      // 根据是否有选中值添加选中样式
-      if (select.value && select.value !== "") {
-        select.classList.add("selected");
-      }
-    });
-
-    // 美化日志级别选择的显示 - 浅色主题版本
-    const logLevelSelect = document.getElementById("LOG_LEVEL");
-    if (logLevelSelect) {
-      // 给不同日志级别添加统一的浅色主题样式
-      const updateLogLevelStyle = () => {
-        const value = logLevelSelect.value;
-
-        // 统一使用浅色主题样式，通过轻微的边框变化来区分级别
-        switch (value) {
-          case "DEBUG":
-            logLevelSelect.style.borderColor = "#3b82f6"; // blue-500 主题色
-            logLevelSelect.style.color = "#374151"; // gray-700 深灰文字
-            break;
-          case "INFO":
-            logLevelSelect.style.borderColor = "#3b82f6"; // blue-500 主题色
-            logLevelSelect.style.color = "#374151"; // gray-700 深灰文字
-            break;
-          case "WARNING":
-            logLevelSelect.style.borderColor = "#6b7280"; // gray-500 中性灰
-            logLevelSelect.style.color = "#374151"; // gray-700 深灰文字
-            break;
-          case "ERROR":
-            logLevelSelect.style.borderColor = "#6b7280"; // gray-500 中性灰
-            logLevelSelect.style.color = "#374151"; // gray-700 深灰文字
-            break;
-          case "CRITICAL":
-            logLevelSelect.style.borderColor = "#4b5563"; // gray-600 稍深灰
-            logLevelSelect.style.color = "#374151"; // gray-700 深灰文字
-            break;
-          default:
-            logLevelSelect.style.borderColor = "rgba(0, 0, 0, 0.12)"; // 默认边框
-            logLevelSelect.style.color = "#374151"; // gray-700 深灰文字
-        }
-      };
-
-      // 初始化和变更时更新样式
-      updateLogLevelStyle();
-      logLevelSelect.addEventListener("change", updateLogLevelStyle);
-    }
-
-    // 增强预算映射项交互
-    const budgetInputs = document.querySelectorAll(".map-value-input");
-    budgetInputs.forEach((input) => {
-      // 添加焦点和悬停效果
-      input.addEventListener("focus", function () {
-        const parentItem = this.closest(".map-item");
-        if (parentItem) {
-          parentItem.style.backgroundColor =
-            "rgba(243, 244, 246, 1)"; /* gray-100 */
-          parentItem.style.borderColor =
-            "rgba(59, 130, 246, 0.5)"; /* blue-500 */
-        }
-      });
-
-      input.addEventListener("blur", function () {
-        const parentItem = this.closest(".map-item");
-        if (parentItem) {
-          parentItem.style.backgroundColor = "";
-          parentItem.style.borderColor = "";
-        }
-      });
-
-      // 输入限制为正整数且不超过最大值
-      input.addEventListener("input", function () {
-        let val = this.value.replace(/[^0-9]/g, "");
-        if (val !== "") {
-          val = parseInt(val, 10);
-          if (val > 32767) val = 32767;
-        }
-        this.value = val;
-
-        // 添加微小动画反馈
-        this.style.transform = "scale(1.05)";
-        setTimeout(() => {
-          this.style.transform = "scale(1)";
-        }, 150);
-      });
-    });
-  });
-</script>
 {% endblock %}

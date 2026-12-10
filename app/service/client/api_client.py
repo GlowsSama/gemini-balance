@@ -92,6 +92,35 @@ class GeminiApiClient(ApiClient):
             logger.debug(f"Using proxy: {proxy_to_use}")
         return proxy_to_use
 
+    async def request(
+        self,
+        method: str,
+        url: str,
+        api_key: str,
+        *,
+        params: Optional[Dict[str, Any]] = None,
+        headers: Optional[Dict[str, str]] = None,
+        content: Optional[bytes] = None,
+    ) -> httpx.Response:
+        """Send a raw Gemini request with the current proxy and header settings."""
+        proxy_to_use = self._select_proxy(api_key)
+        client = await _get_shared_client(proxy_to_use, self.timeout)
+        request_headers = self._prepare_headers(api_key)
+        if headers:
+            request_headers.update(headers)
+            request_headers["x-goog-api-key"] = api_key
+
+        try:
+            return await client.request(
+                method,
+                url,
+                params=params,
+                headers=request_headers,
+                content=content,
+            )
+        except httpx.RequestError as e:
+            raise UpstreamApiError(0, str(e)) from e
+
     @staticmethod
     def _raise_for_status(
         status_code: int, body: str, retry_after: Optional[str] = None

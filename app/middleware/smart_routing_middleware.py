@@ -150,7 +150,9 @@ class SmartRoutingMiddleware(BaseHTTPMiddleware):
             elif "image" in path.lower():
                 return "/openai/v1/images/generations", {"type": "openai_images"}
             elif "audio" in path.lower():
-                return "/openai/v1/audio/speech", {"type": "openai_audio"}
+                # The OpenAI-prefixed router has no audio route. Keep the
+                # operation available through the registered v1 endpoint.
+                return "/v1/audio/speech", {"type": "v1_audio"}
         elif method == "GET":
             if "model" in path.lower():
                 return "/openai/v1/models", {"type": "openai_models"}

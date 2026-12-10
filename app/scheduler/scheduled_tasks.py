@@ -12,6 +12,13 @@ from app.utils.helpers import redact_key_for_logging
 
 logger = Logger.setup_logger("scheduler")
 
+SCHEDULER_JOB_IDS = (
+    "check_failed_keys_job",
+    "delete_old_error_logs_job",
+    "delete_old_request_logs_job",
+    "cleanup_expired_files_job",
+)
+
 
 async def check_failed_keys():
     """
@@ -118,9 +125,12 @@ async def cleanup_expired_files():
         )
 
 
-def setup_scheduler():
-    """设置并启动 APScheduler"""
-    scheduler = AsyncIOScheduler(timezone=str(settings.TIMEZONE))  # 从配置读取时区
+def _configure_jobs(scheduler: AsyncIOScheduler):
+    """Register all managed jobs using the current runtime settings."""
+    for job_id in SCHEDULER_JOB_IDS:
+        if scheduler.get_job(job_id):
+            scheduler.remove_job(job_id)
+
     # 添加检查失败密钥的定时任务
     if settings.CHECK_INTERVAL_HOURS != 0:
         scheduler.add_job(
@@ -133,8 +143,10 @@ def setup_scheduler():
         logger.info(
             f"Key check job scheduled to run every {settings.CHECK_INTERVAL_HOURS} hour(s)."
         )
+    else:
+        logger.info("Scheduled key checks are disabled.")
 
-    # 新增：添加自动删除错误日志的定时任务，每天凌晨0点执行
+    # 添加自动删除错误日志的定时任务，每天凌晨0点执行
     scheduler.add_job(
         delete_old_error_logs,
         "cron",
@@ -143,9 +155,9 @@ def setup_scheduler():
         id="delete_old_error_logs_job",
         name="Delete Old Error Logs",
     )
-    logger.info("Auto-delete error logs job scheduled to run daily at 3:00 AM.")
+    logger.info("Auto-delete error logs job scheduled to run daily at 12:00 AM.")
 
-    # 新增：添加自动删除请求日志的定时任务，每天凌晨0点执行
+    # 添加自动删除请求日志的定时任务，每天凌晨0点执行
     scheduler.add_job(
         delete_old_request_logs_task,
         "cron",
@@ -155,10 +167,11 @@ def setup_scheduler():
         name="Delete Old Request Logs",
     )
     logger.info(
-        f"Auto-delete request logs job scheduled to run daily at 3:05 AM, if enabled and AUTO_DELETE_REQUEST_LOGS_DAYS is set to {settings.AUTO_DELETE_REQUEST_LOGS_DAYS} days."
+        "Auto-delete request logs job scheduled to run daily at 12:00 AM, "
+        f"with a retention period of {settings.AUTO_DELETE_REQUEST_LOGS_DAYS} days."
     )
 
-    # 新增：添加文件过期清理的定时任务，每小时执行一次
+    # 添加文件过期清理的定时任务
     if getattr(settings, "FILES_CLEANUP_ENABLED", True):
         cleanup_interval = getattr(settings, "FILES_CLEANUP_INTERVAL_HOURS", 1)
         scheduler.add_job(
@@ -171,6 +184,14 @@ def setup_scheduler():
         logger.info(
             f"File cleanup job scheduled to run every {cleanup_interval} hour(s)."
         )
+    else:
+        logger.info("Scheduled file cleanup is disabled.")
+
+
+def setup_scheduler():
+    """设置并启动 APScheduler"""
+    scheduler = AsyncIOScheduler(timezone=str(settings.TIMEZONE))
+    _configure_jobs(scheduler)
 
     scheduler.start()
     logger.info("Scheduler started with all jobs.")
@@ -186,7 +207,22 @@ def start_scheduler():
     if scheduler_instance is None or not scheduler_instance.running:
         logger.info("Starting scheduler...")
         scheduler_instance = setup_scheduler()
-    logger.info("Scheduler is already running.")
+    else:
+        logger.info("Scheduler is already running.")
+
+
+def reload_scheduler_settings() -> bool:
+    """Apply scheduler-related settings to the running scheduler immediately."""
+    if scheduler_instance is None or not scheduler_instance.running:
+        logger.info(
+            "Scheduler is not running; updated jobs will use the new settings "
+            "on the next start."
+        )
+        return False
+
+    _configure_jobs(scheduler_instance)
+    logger.info("Scheduler jobs reloaded with updated settings.")
+    return True
 
 
 def stop_scheduler():

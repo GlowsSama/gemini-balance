@@ -4,8 +4,8 @@
 import json
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any, Tuple
-from httpx import AsyncClient
 import asyncio
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit, urlunsplit
 
 from app.config.config import settings
 from app.database import services as db_services
@@ -28,8 +28,31 @@ class FilesService:
     """文件管理服务类"""
     
     def __init__(self):
-        self.api_client = GeminiApiClient(base_url=settings.BASE_URL)
         self.key_manager = None
+
+    @staticmethod
+    def _get_api_client() -> GeminiApiClient:
+        return GeminiApiClient(
+            base_url=settings.BASE_URL,
+            timeout=settings.TIME_OUT,
+        )
+
+    @staticmethod
+    def _upload_initialize_url() -> str:
+        parsed = urlsplit(settings.BASE_URL)
+        path = parsed.path.rstrip("/")
+        if path.endswith("/v1beta"):
+            path = path[: -len("/v1beta")]
+        path = f"{path}/upload/v1beta/files"
+        return urlunsplit(
+            (parsed.scheme, parsed.netloc, path, parsed.query, parsed.fragment)
+        )
+
+    @staticmethod
+    def _user_scope(user_token: Optional[str]) -> Optional[str]:
+        if not settings.FILES_USER_ISOLATION_ENABLED:
+            return None
+        return user_token
     
     async def _get_key_manager(self):
         """获取 KeyManager 实例"""
@@ -66,113 +89,120 @@ class FilesService:
             if not api_key:
                 raise HTTPException(status_code=503, detail="No available API keys")
             
-            # 转发请求到真实的 Gemini API
-            async with AsyncClient() as client:
-                # 准备请求头
-                forward_headers = {
-                    "X-Goog-Upload-Protocol": headers.get("x-goog-upload-protocol", "resumable"),
-                    "X-Goog-Upload-Command": headers.get("x-goog-upload-command", "start"),
-                    "Content-Type": headers.get("content-type", "application/json"),
-                }
-                
-                # 添加其他必要的头
-                if "x-goog-upload-header-content-length" in headers:
-                    forward_headers["X-Goog-Upload-Header-Content-Length"] = headers["x-goog-upload-header-content-length"]
-                if "x-goog-upload-header-content-type" in headers:
-                    forward_headers["X-Goog-Upload-Header-Content-Type"] = headers["x-goog-upload-header-content-type"]
-                
-                # 发送请求
-                response = await client.post(
-                    "https://generativelanguage.googleapis.com/upload/v1beta/files",
-                    headers=forward_headers,
-                    content=body,
-                    params={"key": api_key}
+            forward_headers = {
+                "X-Goog-Upload-Protocol": headers.get(
+                    "x-goog-upload-protocol", "resumable"
+                ),
+                "X-Goog-Upload-Command": headers.get(
+                    "x-goog-upload-command", "start"
+                ),
+                "Content-Type": headers.get("content-type", "application/json"),
+            }
+
+            if "x-goog-upload-header-content-length" in headers:
+                forward_headers["X-Goog-Upload-Header-Content-Length"] = headers[
+                    "x-goog-upload-header-content-length"
+                ]
+            if "x-goog-upload-header-content-type" in headers:
+                forward_headers["X-Goog-Upload-Header-Content-Type"] = headers[
+                    "x-goog-upload-header-content-type"
+                ]
+
+            response = await self._get_api_client().request(
+                "POST",
+                self._upload_initialize_url(),
+                api_key,
+                headers=forward_headers,
+                content=body,
+            )
+
+            if response.status_code != 200:
+                logger.error(
+                    "Upload initialization failed: %s - %s",
+                    response.status_code,
+                    response.text,
                 )
-                
-                if response.status_code != 200:
-                    logger.error(f"Upload initialization failed: {response.status_code} - {response.text}")
-                    raise HTTPException(status_code=response.status_code, detail="Upload initialization failed")
-                
-                # 获取上传 URL
-                upload_url = response.headers.get("x-goog-upload-url")
-                if not upload_url:
-                    raise HTTPException(status_code=500, detail="No upload URL in response")
-                
-                logger.info(f"Original upload URL from Google: {upload_url}")
-                    
-                
-                # 儲存上傳資訊到 headers 中，供後續使用
-                # 不在這裡創建數據庫記錄，等到上傳完成後再創建
-                logger.info(f"Upload initialized with API key: {redact_key_for_logging(api_key)}")
-                
-                # 解析响应 - 初始化响应可能是空的
-                response_data = {}
-                
-                # 從請求體中解析文件信息（如果有）
-                display_name = ""
-                if body:
-                    try:
-                        request_data = json.loads(body)
-                        display_name = request_data.get("displayName", "")
-                    except Exception:
-                        pass
-                # 從 upload URL 中提取 upload_id
-                import urllib.parse
-                parsed_url = urllib.parse.urlparse(upload_url)
-                query_params = urllib.parse.parse_qs(parsed_url.query)
-                upload_id = query_params.get('upload_id', [None])[0]
-                
-                if upload_id:
-                    # 儲存上傳會話信息，使用 upload_id 作為 key
-                    async with _upload_sessions_lock:
-                        _upload_sessions[upload_id] = {
-                            "api_key": api_key,
-                            "user_token": user_token,
-                            "display_name": display_name,
-                            "mime_type": headers.get("x-goog-upload-header-content-type", "application/octet-stream"),
-                            "size_bytes": int(headers.get("x-goog-upload-header-content-length", "0")),
-                            "created_at": datetime.now(timezone.utc),
-                            "upload_url": upload_url
-                        }
-                        logger.info(f"Stored upload session for upload_id={upload_id}: api_key={redact_key_for_logging(api_key)}")
-                        logger.debug(f"Total active sessions: {len(_upload_sessions)}")
-                else:
-                    logger.warning(f"No upload_id found in upload URL: {upload_url}")
-                
-                # 定期清理過期的會話（超過1小時）
-                asyncio.create_task(self._cleanup_expired_sessions())
-                
-                # 替換 Google 的 URL 為我們的代理 URL
-                proxy_upload_url = upload_url
-                if request_host:
-                    # 原始: https://generativelanguage.googleapis.com/upload/v1beta/files?key=AIzaSyDc...&upload_id=xxx&upload_protocol=resumable
-                    # 替換為: http://request-host/upload/v1beta/files?key=sk-123456&upload_id=xxx&upload_protocol=resumable
-                    
-                    # 先替換域名
-                    proxy_upload_url = upload_url.replace(
-                        "https://generativelanguage.googleapis.com",
-                        request_host.rstrip('/')
+                raise HTTPException(
+                    status_code=response.status_code,
+                    detail="Upload initialization failed",
+                )
+
+            upload_url = response.headers.get("x-goog-upload-url")
+            if not upload_url:
+                raise HTTPException(
+                    status_code=500, detail="No upload URL in response"
+                )
+
+            logger.info(
+                "Upload initialized with API key: %s",
+                redact_key_for_logging(api_key),
+            )
+
+            response_data = {}
+            display_name = ""
+            if body:
+                try:
+                    request_data = json.loads(body)
+                    display_name = request_data.get("displayName", "")
+                except Exception:
+                    pass
+
+            parsed_url = urlsplit(upload_url)
+            query_params = parse_qs(parsed_url.query)
+            upload_id = query_params.get("upload_id", [None])[0]
+
+            if upload_id:
+                async with _upload_sessions_lock:
+                    _upload_sessions[upload_id] = {
+                        "api_key": api_key,
+                        "user_token": user_token,
+                        "display_name": display_name,
+                        "mime_type": headers.get(
+                            "x-goog-upload-header-content-type",
+                            "application/octet-stream",
+                        ),
+                        "size_bytes": int(
+                            headers.get(
+                                "x-goog-upload-header-content-length", "0"
+                            )
+                        ),
+                        "created_at": datetime.now(timezone.utc),
+                        "upload_url": upload_url,
+                    }
+                    logger.info(
+                        "Stored upload session for upload_id=%s: api_key=%s",
+                        upload_id,
+                        redact_key_for_logging(api_key),
                     )
-                    
-                    # 再替換 key 參數
-                    import re
-                    # 匹配 key=xxx 參數
-                    key_pattern = r'(\?|&)key=([^&]+)'
-                    match = re.search(key_pattern, proxy_upload_url)
-                    if match:
-                        # 替換為我們的 token
-                        proxy_upload_url = proxy_upload_url.replace(
-                            f"{match.group(1)}key={match.group(2)}",
-                            f"{match.group(1)}key={user_token}"
-                        )
-                    
-                    logger.info(f"Replaced upload URL: {upload_url} -> {proxy_upload_url}")
-                
-                return response_data, {
-                    "X-Goog-Upload-URL": proxy_upload_url,
-                    "X-Goog-Upload-Status": "active"
-                }
-                
+            else:
+                logger.warning("No upload_id found in upload URL: %s", upload_url)
+
+            asyncio.create_task(self._cleanup_expired_sessions())
+
+            proxy_upload_url = upload_url
+            if request_host:
+                proxy_query = [
+                    (key, user_token if key == "key" else value)
+                    for key, value in parse_qsl(
+                        parsed_url.query, keep_blank_values=True
+                    )
+                ]
+                proxy_upload_url = (
+                    f"{request_host.rstrip('/')}"
+                    f"{urlunsplit(('', '', parsed_url.path, '', ''))}"
+                    f"?{urlencode(proxy_query)}"
+                )
+                logger.info(
+                    "Replaced upload URL host: %s -> %s",
+                    parsed_url.netloc,
+                    request_host,
+                )
+
+            return response_data, {
+                "X-Goog-Upload-URL": proxy_upload_url,
+                "X-Goog-Upload-Status": "active",
+            }
+
         except HTTPException:
             raise
         except Exception as e:
@@ -234,7 +264,10 @@ class FilesService:
         """
         try:
             # 查询文件记录
-            file_record = await db_services.get_file_record_by_name(file_name)
+            file_record = await db_services.get_file_record_by_name(
+                file_name,
+                user_token=self._user_scope(user_token),
+            )
             
             if not file_record:
                 raise HTTPException(status_code=404, detail="File not found")
@@ -250,49 +283,60 @@ class FilesService:
             # 使用原始 API key 获取文件信息
             api_key = file_record["api_key"]
             
-            async with AsyncClient() as client:
-                response = await client.get(
-                    f"{settings.BASE_URL}/{file_name}",
-                    params={"key": api_key}
+            response = await self._get_api_client().request(
+                "GET",
+                f"{settings.BASE_URL}/{file_name}",
+                api_key,
+            )
+
+            if response.status_code != 200:
+                logger.error(
+                    "Failed to get file: %s - %s",
+                    response.status_code,
+                    response.text,
                 )
-                
-                if response.status_code != 200:
-                    logger.error(f"Failed to get file: {response.status_code} - {response.text}")
-                    raise HTTPException(status_code=response.status_code, detail="Failed to get file")
-                
-                file_data = response.json()
-                
-                # 檢查並更新文件狀態
-                google_state = file_data.get("state", "PROCESSING")
-                if google_state != file_record.get("state", "").value if file_record.get("state") else None:
-                    logger.info(f"File state changed from {file_record.get('state')} to {google_state}")
-                    # 更新數據庫中的狀態
-                    if google_state == "ACTIVE":
-                        await db_services.update_file_record_state(
-                            file_name=file_name,
-                            state=FileState.ACTIVE,
-                            update_time=datetime.now(timezone.utc)
-                        )
-                    elif google_state == "FAILED":
-                        await db_services.update_file_record_state(
-                            file_name=file_name,
-                            state=FileState.FAILED,
-                            update_time=datetime.now(timezone.utc)
-                        )
-                
-                # 构建响应
-                return FileMetadata(
-                    name=file_data["name"],
-                    displayName=file_data.get("displayName"),
-                    mimeType=file_data["mimeType"],
-                    sizeBytes=str(file_data["sizeBytes"]),
-                    createTime=file_data["createTime"],
-                    updateTime=file_data["updateTime"],
-                    expirationTime=file_data["expirationTime"],
-                    sha256Hash=file_data.get("sha256Hash"),
-                    uri=file_data["uri"],
-                    state=google_state
+                raise HTTPException(
+                    status_code=response.status_code,
+                    detail="Failed to get file",
                 )
+
+            file_data = response.json()
+
+            # 檢查並更新文件狀態
+            google_state = file_data.get("state", "PROCESSING")
+            record_state = file_record.get("state")
+            record_state_value = getattr(record_state, "value", record_state)
+            if record_state_value and google_state != record_state_value:
+                logger.info(
+                    "File state changed from %s to %s",
+                    record_state_value,
+                    google_state,
+                )
+                if google_state == "ACTIVE":
+                    await db_services.update_file_record_state(
+                        file_name=file_name,
+                        state=FileState.ACTIVE,
+                        update_time=datetime.now(timezone.utc),
+                    )
+                elif google_state == "FAILED":
+                    await db_services.update_file_record_state(
+                        file_name=file_name,
+                        state=FileState.FAILED,
+                        update_time=datetime.now(timezone.utc),
+                    )
+
+            return FileMetadata(
+                name=file_data["name"],
+                displayName=file_data.get("displayName"),
+                mimeType=file_data["mimeType"],
+                sizeBytes=str(file_data["sizeBytes"]),
+                createTime=file_data["createTime"],
+                updateTime=file_data["updateTime"],
+                expirationTime=file_data["expirationTime"],
+                sha256Hash=file_data.get("sha256Hash"),
+                uri=file_data["uri"],
+                state=google_state,
+            )
                 
         except HTTPException:
             raise
@@ -371,7 +415,11 @@ class FilesService:
         """
         try:
             # 查询文件记录
-            file_record = await db_services.get_file_record_by_name(file_name)
+            scoped_user_token = self._user_scope(user_token)
+            file_record = await db_services.get_file_record_by_name(
+                file_name,
+                user_token=scoped_user_token,
+            )
             
             if not file_record:
                 raise HTTPException(status_code=404, detail="File not found")
@@ -379,25 +427,40 @@ class FilesService:
             # 使用原始 API key 删除文件
             api_key = file_record["api_key"]
             
-            async with AsyncClient() as client:
-                response = await client.delete(
-                    f"{settings.BASE_URL}/{file_name}",
-                    params={"key": api_key}
+            response = await self._get_api_client().request(
+                "DELETE",
+                f"{settings.BASE_URL}/{file_name}",
+                api_key,
+            )
+
+            if response.status_code not in [200, 204]:
+                logger.error(
+                    "Failed to delete file: %s - %s",
+                    response.status_code,
+                    response.text,
                 )
-                
-                if response.status_code not in [200, 204]:
-                    logger.error(f"Failed to delete file: {response.status_code} - {response.text}")
-                    # 如果 API 删除失败，但文件已过期，仍然删除数据库记录
-                    expiration_time = datetime.fromisoformat(str(file_record["expiration_time"]))
-                    if expiration_time.tzinfo is None:
-                        expiration_time = expiration_time.replace(tzinfo=timezone.utc)
-                    if expiration_time <= datetime.now(timezone.utc):
-                        await db_services.delete_file_record(file_name)
-                        return True
-                    raise HTTPException(status_code=response.status_code, detail="Failed to delete file")
+                # 如果 API 删除失败，但文件已过期，仍然删除数据库记录
+                expiration_time = datetime.fromisoformat(
+                    str(file_record["expiration_time"])
+                )
+                if expiration_time.tzinfo is None:
+                    expiration_time = expiration_time.replace(tzinfo=timezone.utc)
+                if expiration_time <= datetime.now(timezone.utc):
+                    await db_services.delete_file_record(
+                        file_name,
+                        user_token=scoped_user_token,
+                    )
+                    return True
+                raise HTTPException(
+                    status_code=response.status_code,
+                    detail="Failed to delete file",
+                )
             
             # 删除数据库记录
-            await db_services.delete_file_record(file_name)
+            await db_services.delete_file_record(
+                file_name,
+                user_token=scoped_user_token,
+            )
             return True
             
         except HTTPException:
@@ -418,34 +481,34 @@ class FilesService:
             str: 當前狀態
         """
         try:
-            async with AsyncClient() as client:
-                response = await client.get(
-                    f"{settings.BASE_URL}/{file_name}",
-                    params={"key": api_key}
+            response = await self._get_api_client().request(
+                "GET",
+                f"{settings.BASE_URL}/{file_name}",
+                api_key,
+            )
+
+            if response.status_code != 200:
+                logger.error("Failed to check file state: %s", response.status_code)
+                return "UNKNOWN"
+
+            file_data = response.json()
+            google_state = file_data.get("state", "PROCESSING")
+
+            # 更新數據庫狀態
+            if google_state == "ACTIVE":
+                await db_services.update_file_record_state(
+                    file_name=file_name,
+                    state=FileState.ACTIVE,
+                    update_time=datetime.now(timezone.utc),
+                )
+            elif google_state == "FAILED":
+                await db_services.update_file_record_state(
+                    file_name=file_name,
+                    state=FileState.FAILED,
+                    update_time=datetime.now(timezone.utc),
                 )
                 
-                if response.status_code != 200:
-                    logger.error(f"Failed to check file state: {response.status_code}")
-                    return "UNKNOWN"
-                
-                file_data = response.json()
-                google_state = file_data.get("state", "PROCESSING")
-                
-                # 更新數據庫狀態
-                if google_state == "ACTIVE":
-                    await db_services.update_file_record_state(
-                        file_name=file_name,
-                        state=FileState.ACTIVE,
-                        update_time=datetime.now(timezone.utc)
-                    )
-                elif google_state == "FAILED":
-                    await db_services.update_file_record_state(
-                        file_name=file_name,
-                        state=FileState.FAILED,
-                        update_time=datetime.now(timezone.utc)
-                    )
-                
-                return google_state
+            return google_state
                 
         except Exception as e:
             logger.error(f"Failed to check file state: {str(e)}")
@@ -471,11 +534,11 @@ class FilesService:
                     api_key = file_record["api_key"]
                     file_name = file_record["name"]
                     
-                    async with AsyncClient() as client:
-                        await client.delete(
-                            f"{settings.BASE_URL}/{file_name}",
-                            params={"key": api_key}
-                        )
+                    await self._get_api_client().request(
+                        "DELETE",
+                        f"{settings.BASE_URL}/{file_name}",
+                        api_key,
+                    )
                 except Exception as e:
                     # 记录错误但继续处理其他文件
                     logger.error(f"Failed to delete file {file_record['name']} from API: {str(e)}")

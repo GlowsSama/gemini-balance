@@ -22,8 +22,9 @@ class RetryHandler:
         @wraps(func)
         async def wrapper(*args, **kwargs) -> T:
             last_exception = None
+            max_attempts = max(1, settings.MAX_RETRIES)
 
-            for attempt in range(settings.MAX_RETRIES):
+            for attempt in range(max_attempts):
                 retries = attempt + 1
                 try:
                     return await func(*args, **kwargs)
@@ -33,7 +34,8 @@ class RetryHandler:
                         raise
 
                     logger.warning(
-                        f"API call failed with error: {str(e)}. Attempt {retries} of {settings.MAX_RETRIES}"
+                        f"API call failed with error: {str(e)}. "
+                        f"Attempt {retries} of {max_attempts}"
                     )
 
                     # 从函数参数中获取 key_manager

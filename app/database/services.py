@@ -601,7 +601,9 @@ async def create_file_record(
         raise
 
 
-async def get_file_record_by_name(name: str) -> Optional[Dict[str, Any]]:
+async def get_file_record_by_name(
+    name: str, user_token: Optional[str] = None
+) -> Optional[Dict[str, Any]]:
     """
     根据文件名获取文件记录
 
@@ -613,6 +615,8 @@ async def get_file_record_by_name(name: str) -> Optional[Dict[str, Any]]:
     """
     try:
         query = select(FileRecord).where(FileRecord.name == name)
+        if user_token:
+            query = query.where(FileRecord.user_token == user_token)
         result = await database.fetch_one(query)
         return dict(result) if result else None
     except Exception as e:
@@ -734,7 +738,9 @@ async def list_file_records(
         raise
 
 
-async def delete_file_record(name: str) -> bool:
+async def delete_file_record(
+    name: str, user_token: Optional[str] = None
+) -> bool:
     """
     删除文件记录
 
@@ -746,6 +752,8 @@ async def delete_file_record(name: str) -> bool:
     """
     try:
         query = delete(FileRecord).where(FileRecord.name == name)
+        if user_token:
+            query = query.where(FileRecord.user_token == user_token)
         await database.execute(query)
         return True
     except Exception as e:

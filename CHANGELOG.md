@@ -2,6 +2,39 @@
 
 All notable changes to this maintained fork are documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Consolidate the configuration page into API, model, advanced, and logging
+  tabs, with low-frequency integrations, proxy, streaming, scheduler, safety,
+  upload, and log-retention settings collapsed by default.
+- Group Key routing, failure, cooldown, timeout, and retry controls into a
+  collapsed `Key behavior` section.
+- Expose Files API cleanup and user-isolation settings in a collapsed advanced
+  section instead of requiring environment-only configuration.
+- Add model search, AI Studio category filters, and batch show/hide controls to
+  the model management page.
+- Show dependent advanced settings only when their parent feature is enabled,
+  reducing unrelated configuration controls.
+- Clarify configuration labels for retry, failure, routing, and model-filter
+  behavior.
+- Document the difference between the full `/v1/chat/completions` adapter and
+  direct `/openai/v1/chat/completions` forwarding.
+
+### Fixed
+
+- Validate configuration updates before writing to the database, discard only
+  invalid database overrides during startup, and avoid partial in-memory
+  updates when persistence fails.
+- Restore environment and `.env` values on reset with system environment
+  precedence, while preserving the active database connection settings.
+- Keep legacy model filters visible in the UI and clearly mark models they
+  block, without overriding the newer model visibility controls.
+- Validate the Files API cleanup interval so invalid values cannot create
+  broken scheduler state.
+- Fix mobile navigation wrapping and footer overlap on narrow screens.
+
 ## [3.0.6] - 2026-12-10
 
 ### Added

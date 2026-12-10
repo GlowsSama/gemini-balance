@@ -11,7 +11,7 @@
 
 > **维护分支说明**：本仓库基于
 > [snailyp/gemini-balance](https://github.com/snailyp/gemini-balance) 继续维护，
-> 不是原作者仓库。`3.0.3` 主要更新 PostgreSQL 可选部署、模型可见性管理、
+> 不是原作者仓库。`3.0.6` 主要更新 PostgreSQL 可选部署、模型可见性管理、
 > Gemini 兼容性、管理接口鉴权和重试策略。
 >
 > **许可证**：项目继续采用 [CC BY-NC 4.0](LICENSE) 协议。禁止商业使用、
@@ -174,21 +174,26 @@ app/
 
 ### OpenAI API 格式
 
-#### 兼容 huggingface (HF) 格式
+#### 高级 OpenAI 兼容格式（HF 风格）
 
-如果您需要使用高级功能（例如假流式输出），请使用此端点。
+这些路由使用完整兼容适配层，支持工具调用、流式适配、模型可见性和假流式输出。
 
 *   `GET /hf/v1/models`: 列出模型。
 *   `POST /hf/v1/chat/completions`: 聊天补全。
 *   `POST /hf/v1/embeddings`: 创建文本嵌入。
 *   `POST /hf/v1/images/generations`: 生成图像。
 
-#### 标准 OpenAI 格式
+#### 标准 OpenAI 兼容格式
 
-此端点直接转发至官方的 OpenAI 兼容 API 格式端点，不包含高级功能。
+`/v1/chat/completions` 使用完整 OpenAI Chat 适配，支持工具、流式、模型别名和
+模型可见性过滤。
+
+*   `POST /v1/chat/completions`: OpenAI Chat 聊天补全适配接口。
+
+`/openai` 路由执行直接兼容转发，不额外经过高级 Chat 适配层。
 
 *   `GET /openai/v1/models`: 列出模型。
-*   `POST /openai/v1/chat/completions`: 聊天补全 (推荐，速度更快，防截断)。
+*   `POST /openai/v1/chat/completions`: 直接 OpenAI 兼容转发。
 *   `POST /openai/v1/embeddings`: 创建文本嵌入。
 *   `POST /openai/v1/images/generations`: 生成图像。
 *   `POST /responses`: 部分 Codex 兼容客户端使用的 Responses API 短路径。
@@ -262,6 +267,10 @@ Responses API 当前是无状态实现。`previous_response_id` 会返回 HTTP 4
 | `AUTO_DELETE_REQUEST_LOGS_ENABLED`| 是否自动删除请求日志 | `false` |
 | `AUTO_DELETE_REQUEST_LOGS_DAYS` | 请求日志保留天数 | `30` |
 | `SAFETY_SETTINGS` | 内容安全阈值 (JSON 字符串) | `[{"category": "HARM_CATEGORY_HARASSMENT", "threshold": "OFF"}, ...]` |
+| **Files API** | | |
+| `FILES_CLEANUP_ENABLED` | 是否启用过期文件自动清理 | `true` |
+| `FILES_CLEANUP_INTERVAL_HOURS` | 文件清理间隔（小时），范围 `1-168` | `1` |
+| `FILES_USER_ISOLATION_ENABLED` | 是否按调用方 Token 隔离文件 | `true` |
 | **TTS 相关** | | |
 | `TTS_MODEL` | TTS 模型名称 | `gemini-2.5-flash-preview-tts` |
 | `TTS_VOICE_NAME` | TTS 语音名称 | `Zephyr` |
@@ -271,7 +280,6 @@ Responses API 当前是无状态实现。`previous_response_id` 会返回 HTTP 4
 | `CREATE_IMAGE_MODEL` | 图片生成模型 | `imagen-3.0-generate-002` |
 | `UPLOAD_PROVIDER` | 图片上传提供商: `smms`, `picgo`, `cloudflare_imgbed`, `aliyun_oss` | `smms` |
 | `OSS_ENDPOINT` | 阿里云 OSS 公网 Endpoint | `oss-cn-shanghai.aliyuncs.com` |
-| `OSS_ENDPOINT_INNER` | 阿里云 OSS 内网 Endpoint（同 VPC 内网访问） | `oss-cn-shanghai-internal.aliyuncs.com` |
 | `OSS_ACCESS_KEY` | 阿里云 AccessKey ID | `LTAI5txxxxxxxxxxxxxxxx` |
 | `OSS_ACCESS_KEY_SECRET` | 阿里云 AccessKey Secret | `yXxxxxxxxxxxxxxxxxxxxxx` |
 | `OSS_BUCKET_NAME` | 阿里云 OSS Bucket 名称 | `your-bucket-name` |

@@ -53,7 +53,7 @@ async def list_models(
     operation_name = "list_models"
     async with handle_route_errors(logger, operation_name):
         logger.info("Handling models list request")
-        api_key = await key_manager.get_random_valid_key()
+        api_key = await key_manager.get_next_working_key()
         if not api_key:
             raise HTTPException(status_code=503, detail="No valid API keys available")
         logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")

@@ -17,10 +17,11 @@ logger = get_image_create_logger()
 
 class ImageCreateService:
     def __init__(self, aspect_ratio="1:1"):
-        self.image_model = settings.CREATE_IMAGE_MODEL
         self.aspect_ratio = aspect_ratio
 
-    def parse_prompt_parameters(self, prompt: str) -> tuple:
+    def parse_prompt_parameters(
+        self, prompt: str, aspect_ratio: str | None = None
+    ) -> tuple:
         """从prompt中解析参数
         支持的格式:
         - {n:数量} 例如: {n:2} 生成2张图片
@@ -30,7 +31,7 @@ class ImageCreateService:
 
         # 默认值
         n = 1
-        aspect_ratio = self.aspect_ratio
+        aspect_ratio = aspect_ratio or self.aspect_ratio
 
         # 解析n参数
         n_match = re.search(r"{n:(\d+)}", prompt)
@@ -56,11 +57,11 @@ class ImageCreateService:
         client = genai.Client(api_key=settings.PAID_KEY)
 
         if request.size == "1024x1024":
-            self.aspect_ratio = "1:1"
+            aspect_ratio = "1:1"
         elif request.size == "1792x1024":
-            self.aspect_ratio = "16:9"
-        elif request.size == "1027x1792":
-            self.aspect_ratio = "9:16"
+            aspect_ratio = "16:9"
+        elif request.size == "1024x1792":
+            aspect_ratio = "9:16"
         else:
             raise ValueError(
                 f"Invalid size: {request.size}. Supported sizes are 1024x1024, 1792x1024, and 1024x1792."
@@ -68,7 +69,7 @@ class ImageCreateService:
 
         # 解析prompt中的参数
         cleaned_prompt, prompt_n, prompt_ratio = self.parse_prompt_parameters(
-            request.prompt
+            request.prompt, aspect_ratio
         )
         request.prompt = cleaned_prompt
 
@@ -77,16 +78,15 @@ class ImageCreateService:
             request.n = prompt_n
 
         # 如果prompt中指定了ratio，则覆盖默认的aspect_ratio
-        if prompt_ratio != self.aspect_ratio:
-            self.aspect_ratio = prompt_ratio
+        aspect_ratio = prompt_ratio
 
         response = client.models.generate_images(
-            model=self.image_model,
+            model=settings.CREATE_IMAGE_MODEL,
             prompt=request.prompt,
             config=types.GenerateImagesConfig(
                 number_of_images=request.n,
                 output_mime_type="image/png",
-                aspect_ratio=self.aspect_ratio,
+                aspect_ratio=aspect_ratio,
                 safety_filter_level="BLOCK_LOW_AND_ABOVE",
                 person_generation="ALLOW_ADULT",
             ),

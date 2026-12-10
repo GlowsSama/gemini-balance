@@ -582,6 +582,11 @@ document.addEventListener("DOMContentLoaded", function () {
     });
   }
 
+  if (configForm) {
+    configForm.addEventListener("change", syncDependentSettingVisibility);
+  }
+  syncDependentSettingVisibility();
+
   const refreshModelVisibilityBtn = document.getElementById(
     "refreshModelVisibilityBtn"
   );
@@ -773,7 +778,7 @@ async function initConfig() {
       !Array.isArray(config.API_KEYS) ||
       config.API_KEYS.length === 0
     ) {
-      config.API_KEYS = ["请在此处输入 API 密钥"];
+      config.API_KEYS = [];
     }
 
     if (
@@ -784,29 +789,6 @@ async function initConfig() {
       config.ALLOWED_TOKENS = [""];
     }
 
-    if (
-      !config.IMAGE_MODELS ||
-      !Array.isArray(config.IMAGE_MODELS) ||
-      config.IMAGE_MODELS.length === 0
-    ) {
-      config.IMAGE_MODELS = ["gemini-1.5-pro-latest"];
-    }
-
-    if (
-      !config.SEARCH_MODELS ||
-      !Array.isArray(config.SEARCH_MODELS) ||
-      config.SEARCH_MODELS.length === 0
-    ) {
-      config.SEARCH_MODELS = ["gemini-1.5-flash-latest"];
-    }
-
-    if (
-      !config.FILTERED_MODELS ||
-      !Array.isArray(config.FILTERED_MODELS) ||
-      config.FILTERED_MODELS.length === 0
-    ) {
-      config.FILTERED_MODELS = ["gemini-1.0-pro-latest"];
-    }
     if (!config.HIDDEN_MODELS || !Array.isArray(config.HIDDEN_MODELS)) {
       config.HIDDEN_MODELS = [];
     }
@@ -847,7 +829,7 @@ async function initConfig() {
     }
     // --- 结束：处理 SAFETY_SETTINGS 默认值 ---
     if (typeof config.URL_CONTEXT_ENABLED === "undefined") {
-      config.URL_CONTEXT_ENABLED = true;
+      config.URL_CONTEXT_ENABLED = false;
     }
     if (!config.URL_CONTEXT_MODELS || !Array.isArray(config.URL_CONTEXT_MODELS)) {
       config.URL_CONTEXT_MODELS = [];
@@ -855,7 +837,7 @@ async function initConfig() {
  
     // --- 新增：处理自动删除错误日志配置的默认值 ---
     if (typeof config.AUTO_DELETE_ERROR_LOGS_ENABLED === "undefined") {
-      config.AUTO_DELETE_ERROR_LOGS_ENABLED = false;
+      config.AUTO_DELETE_ERROR_LOGS_ENABLED = true;
     }
     if (typeof config.AUTO_DELETE_ERROR_LOGS_DAYS === "undefined") {
       config.AUTO_DELETE_ERROR_LOGS_DAYS = 7;
@@ -906,12 +888,10 @@ async function initConfig() {
 
     // 加载失败时，使用默认配置
     const defaultConfig = {
-      API_KEYS: [""],
+      API_KEYS: [],
       ALLOWED_TOKENS: [""],
-      IMAGE_MODELS: ["gemini-1.5-pro-latest"],
-      SEARCH_MODELS: ["gemini-1.5-flash-latest"],
-      FILTERED_MODELS: ["gemini-1.0-pro-latest"],
       HIDDEN_MODELS: [],
+      FILTERED_MODELS: [],
       KEY_ROUTING_STRATEGY: "load_balance",
       API_KEY_WEIGHTS: {},
       UPLOAD_PROVIDER: "smms",
@@ -921,7 +901,7 @@ async function initConfig() {
       THINKING_MODELS: [],
       THINKING_BUDGET_MAP: {},
       CUSTOM_HEADERS: {},
-      AUTO_DELETE_ERROR_LOGS_ENABLED: false,
+      AUTO_DELETE_ERROR_LOGS_ENABLED: true,
       AUTO_DELETE_ERROR_LOGS_DAYS: 7, // 新增默认值
       AUTO_DELETE_REQUEST_LOGS_ENABLED: false, // 新增默认值
       AUTO_DELETE_REQUEST_LOGS_DAYS: 30, // 新增默认值
@@ -946,12 +926,14 @@ async function initConfig() {
  */
 function populateForm(config) {
   const modelIdMap = {}; // modelName -> modelId
+  const normalizeModelId = (modelId) =>
+    typeof modelId === "string"
+      ? modelId.trim().replace(/^models\//, "")
+      : "";
   hiddenModelIds = new Set(
-    Array.isArray(config.HIDDEN_MODELS)
-      ? config.HIDDEN_MODELS.filter(
-          (modelId) => typeof modelId === "string" && modelId.trim()
-        )
-      : []
+    (Array.isArray(config.HIDDEN_MODELS) ? config.HIDDEN_MODELS : [])
+      .map(normalizeModelId)
+      .filter(Boolean)
   );
 
   // 1. Clear existing dynamic content first
@@ -1212,6 +1194,35 @@ function populateForm(config) {
     // });
   }
   // --- 结束：处理假流式配置的字段 ---
+
+  syncDependentSettingVisibility();
+}
+
+/**
+ * Hides subordinate settings when their controlling switch or strategy is off.
+ */
+function syncDependentSettingVisibility() {
+  document.querySelectorAll("[data-setting-dependent]").forEach((target) => {
+    const source = document.getElementById(
+      target.dataset.settingDependent || ""
+    );
+    if (!source) return;
+
+    let isActive = false;
+    if (source.type === "checkbox") {
+      isActive = source.checked;
+    } else {
+      const allowedValues = (target.dataset.settingValues || "")
+        .split(",")
+        .map((value) => value.trim())
+        .filter(Boolean);
+      isActive =
+        allowedValues.length === 0 || allowedValues.includes(source.value);
+    }
+
+    target.classList.toggle("setting-dependent-hidden", !isActive);
+    target.setAttribute("aria-hidden", String(!isActive));
+  });
 }
 
 /**
@@ -1629,37 +1640,26 @@ function handleBulkDeleteVertexApiKeys() {
  * @param {string} tabId - The ID of the tab to switch to.
  */
 function switchTab(tabId) {
-  console.log(`Switching to tab: ${tabId}`);
-
-  // 定义选中态和未选中态的样式
-  const activeStyle =
-    "background-color: #3b82f6 !important; color: #ffffff !important; border: 2px solid #2563eb !important; box-shadow: 0 4px 12px -2px rgba(59, 130, 246, 0.4), 0 2px 6px -1px rgba(59, 130, 246, 0.2) !important; transform: translateY(-2px) !important; font-weight: 600 !important;";
-  const inactiveStyle =
-    "background-color: #f8fafc !important; color: #64748b !important; border: 2px solid #e2e8f0 !important; box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1) !important; font-weight: 500 !important; transform: none !important;";
-
   // 更新标签按钮状态
   const tabButtons = document.querySelectorAll(".tab-btn");
-  console.log(`Found ${tabButtons.length} tab buttons`);
 
   tabButtons.forEach((button) => {
     const buttonTabId = button.getAttribute("data-tab");
     if (buttonTabId === tabId) {
-      // 激活状态：直接设置内联样式
       button.classList.add("active");
-      button.setAttribute("style", activeStyle);
-      console.log(`Applied active style to button: ${buttonTabId}`);
     } else {
-      // 非激活状态：直接设置内联样式
       button.classList.remove("active");
-      button.setAttribute("style", inactiveStyle);
-      console.log(`Applied inactive style to button: ${buttonTabId}`);
     }
   });
 
   // 更新内容区域
   const sections = document.querySelectorAll(".config-section");
   sections.forEach((section) => {
-    if (section.id === `${tabId}-section`) {
+    const sectionTab = section.getAttribute("data-tab");
+    const matchesTab = sectionTab
+      ? sectionTab === tabId
+      : section.id === `${tabId}-section`;
+    if (matchesTab) {
       section.classList.add("active");
     } else {
       section.classList.remove("active");
@@ -2291,38 +2291,6 @@ function collectFormData() {
 }
 
 /**
- * Stops the scheduler task on the server.
- */
-async function stopScheduler() {
-  try {
-    const response = await fetch("/api/scheduler/stop", { method: "POST" });
-    if (!response.ok) {
-      console.warn(`停止定时任务失败: ${response.status}`);
-    } else {
-      console.log("定时任务已停止");
-    }
-  } catch (error) {
-    console.error("调用停止定时任务API时出错:", error);
-  }
-}
-
-/**
- * Starts the scheduler task on the server.
- */
-async function startScheduler() {
-  try {
-    const response = await fetch("/api/scheduler/start", { method: "POST" });
-    if (!response.ok) {
-      console.warn(`启动定时任务失败: ${response.status}`);
-    } else {
-      console.log("定时任务已启动");
-    }
-  } catch (error) {
-    console.error("调用启动定时任务API时出错:", error);
-  }
-}
-
-/**
  * Saves the current configuration to the server.
  */
 async function saveConfig() {
@@ -2330,9 +2298,6 @@ async function saveConfig() {
     const formData = collectFormData();
 
     showNotification("正在保存配置...", "info");
-
-    // 1. 停止定时任务
-    await stopScheduler();
 
     const response = await fetch("/api/config", {
       method: "PUT",
@@ -2353,15 +2318,9 @@ async function saveConfig() {
 
     // 移除居中的 saveStatus 提示
 
-    showNotification("配置保存成功", "success");
-
-    // 3. 启动新的定时任务
-    await startScheduler();
+    showNotification("配置已持久化", "success");
   } catch (error) {
     console.error("保存配置失败:", error);
-    // 保存失败时，也尝试重启定时任务，以防万一
-    await startScheduler();
-    // 移除居中的 saveStatus 提示
 
     showNotification("保存配置失败: " + error.message, "error");
   }
@@ -2395,7 +2354,12 @@ function resetConfig(event) {
       console.error(
         "Reset confirmation modal not found! Falling back to default confirm."
       );
-      if (confirm("确定要重置所有配置吗？这将恢复到默认值。")) {
+      if (
+        confirm(
+          "确定要重置所有配置吗？将恢复系统环境变量和 .env 中的值，" +
+            "系统环境变量优先，并保留数据库连接参数。"
+        )
+      ) {
         executeReset();
       }
     }
@@ -2409,8 +2373,6 @@ async function executeReset() {
   try {
     showNotification("正在重置配置...", "info");
 
-    // 1. 停止定时任务
-    await stopScheduler();
     const response = await fetch("/api/config/reset", { method: "POST" });
     if (!response.ok) {
       throw new Error(`HTTP error! status: ${response.status}`);
@@ -2437,15 +2399,10 @@ async function executeReset() {
         }
       });
     }
-    showNotification("配置已重置为默认值", "success");
-
-    // 3. 启动新的定时任务
-    await startScheduler();
+    showNotification("配置已重置并持久化", "success");
   } catch (error) {
     console.error("重置配置失败:", error);
     showNotification("重置配置失败: " + error.message, "error");
-    // 重置失败时，也尝试重启定时任务
-    await startScheduler();
   }
 }
 
@@ -2642,6 +2599,10 @@ function getModelBaseId(modelId) {
   return modelId.replace(/-(search|image|non-thinking|chat)$/, "");
 }
 
+function isLegacyFilteredModel(model) {
+  return Boolean(model && model.filtered_by_legacy_rule);
+}
+
 function getModelCategoryKey(model) {
   return MODEL_CATEGORY_ORDER[model.category] === undefined
     ? "other"
@@ -2737,29 +2698,41 @@ function renderModelVisibilityModels() {
 
   filteredModels.forEach((model) => {
     const isDerived = Boolean(model.is_derived);
+    const legacyFiltered = isLegacyFilteredModel(model);
     const baseId = isDerived ? getModelBaseId(model.id) : model.id;
     const baseHidden = isDerived && hiddenModelIds.has(baseId);
     const explicitlyHidden = hiddenModelIds.has(model.id);
-    const checked = !explicitlyHidden && !baseHidden;
+    const checked = !legacyFiltered && !explicitlyHidden && !baseHidden;
 
     const row = document.createElement("label");
-    row.className =
-      "model-visibility-row flex items-center gap-3 px-4 py-3 hover:bg-blue-50 cursor-pointer";
+    row.className = legacyFiltered
+      ? "model-visibility-row flex items-center gap-3 px-4 py-3 bg-gray-50 opacity-70 cursor-not-allowed"
+      : "model-visibility-row flex items-center gap-3 px-4 py-3 hover:bg-blue-50 cursor-pointer";
     row.dataset.modelId = model.id;
     row.dataset.baseId = baseId;
     row.dataset.derived = isDerived ? "true" : "false";
+    row.dataset.legacyFiltered = legacyFiltered ? "true" : "false";
 
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.className = "model-visibility-checkbox h-4 w-4";
     checkbox.checked = checked;
-    checkbox.disabled = baseHidden;
+    checkbox.disabled = legacyFiltered || baseHidden;
     checkbox.dataset.modelId = model.id;
     checkbox.dataset.baseId = baseId;
     checkbox.dataset.derived = isDerived ? "true" : "false";
+    checkbox.dataset.legacyFiltered = legacyFiltered ? "true" : "false";
     checkbox.dataset.autoHidden =
       baseHidden && !explicitlyHidden ? "true" : "false";
-    checkbox.setAttribute("aria-label", `显示模型 ${model.id}`);
+    checkbox.setAttribute(
+      "aria-label",
+      legacyFiltered
+        ? `旧过滤规则已拦截模型 ${model.id}`
+        : `显示模型 ${model.id}`
+    );
+    if (legacyFiltered) {
+      checkbox.title = "该模型仍被旧 FILTERED_MODELS 规则拦截，需通过配置或 API 修改该规则";
+    }
     checkbox.addEventListener("change", handleModelVisibilityChange);
 
     const content = document.createElement("span");
@@ -2793,6 +2766,13 @@ function renderModelVisibilityModels() {
       derivedBadge.textContent = "衍生模型";
       metadata.appendChild(derivedBadge);
     }
+    if (legacyFiltered) {
+      const legacyBadge = document.createElement("span");
+      legacyBadge.className =
+        "inline-block px-2 py-0.5 rounded border border-amber-200 bg-amber-50 text-xs text-amber-700";
+      legacyBadge.textContent = "旧规则拦截";
+      metadata.appendChild(legacyBadge);
+    }
     content.appendChild(metadata);
 
     row.appendChild(content);
@@ -2805,6 +2785,8 @@ function renderModelVisibilityModels() {
 
 function handleModelVisibilityChange(event) {
   const checkbox = event.currentTarget;
+  if (checkbox.dataset.legacyFiltered === "true") return;
+
   const modelId = checkbox.dataset.modelId;
   const isDerived = checkbox.dataset.derived === "true";
 
@@ -2821,12 +2803,17 @@ function handleModelVisibilityChange(event) {
         `.model-visibility-checkbox[data-base-id="${CSS.escape(modelId)}"][data-derived="true"]`
       )
       .forEach((derivedCheckbox) => {
+        const legacyFiltered =
+          derivedCheckbox.dataset.legacyFiltered === "true";
         const explicitlyHidden = hiddenModelIds.has(
           derivedCheckbox.dataset.modelId
         );
         derivedCheckbox.checked = false;
         derivedCheckbox.disabled = true;
         derivedCheckbox.dataset.autoHidden = explicitlyHidden ? "false" : "true";
+        derivedCheckbox.dataset.legacyFiltered = legacyFiltered
+          ? "true"
+          : "false";
       });
   } else if (!isDerived && checkbox.checked) {
     document
@@ -2834,10 +2821,12 @@ function handleModelVisibilityChange(event) {
         `.model-visibility-checkbox[data-base-id="${CSS.escape(modelId)}"][data-derived="true"]`
       )
       .forEach((derivedCheckbox) => {
-        derivedCheckbox.disabled = false;
-        derivedCheckbox.checked = !hiddenModelIds.has(
-          derivedCheckbox.dataset.modelId
-        );
+        const legacyFiltered =
+          derivedCheckbox.dataset.legacyFiltered === "true";
+        derivedCheckbox.disabled = legacyFiltered;
+        derivedCheckbox.checked =
+          !legacyFiltered &&
+          !hiddenModelIds.has(derivedCheckbox.dataset.modelId);
         derivedCheckbox.dataset.autoHidden = "false";
       });
   }
@@ -2853,7 +2842,12 @@ function updateModelVisibilitySummary() {
   }
 
   const hiddenCount = cachedModelsList.filter((model) => {
-    if (hiddenModelIds.has(model.id)) return true;
+    if (
+      isLegacyFilteredModel(model) ||
+      hiddenModelIds.has(model.id)
+    ) {
+      return true;
+    }
     return (
       Boolean(model.is_derived) &&
       hiddenModelIds.has(getModelBaseId(model.id))
@@ -2862,7 +2856,12 @@ function updateModelVisibilitySummary() {
   const visibleCount = cachedModelsList.length - hiddenCount;
   const filteredModels = getFilteredModelVisibilityModels();
   const filteredHiddenCount = filteredModels.filter((model) => {
-    if (hiddenModelIds.has(model.id)) return true;
+    if (
+      isLegacyFilteredModel(model) ||
+      hiddenModelIds.has(model.id)
+    ) {
+      return true;
+    }
     return (
       Boolean(model.is_derived) &&
       hiddenModelIds.has(getModelBaseId(model.id))
@@ -2883,6 +2882,7 @@ function setVisibleModelSelection(visible) {
   if (!cachedModelsList) return;
 
   getFilteredModelVisibilityModels().forEach((model) => {
+    if (isLegacyFilteredModel(model)) return;
     if (visible) {
       hiddenModelIds.delete(model.id);
     } else {

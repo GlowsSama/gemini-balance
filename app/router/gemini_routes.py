@@ -69,7 +69,7 @@ async def list_models(
     logger.info("Handling Gemini models list request")
 
     try:
-        api_key = await key_manager.get_random_valid_key()
+        api_key = await key_manager.get_next_working_key()
         if not api_key:
             raise HTTPException(status_code=503, detail="No valid API keys available")
         logger.info(f"Using allowed token: {redact_key_for_logging(allowed_token)}")

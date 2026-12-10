@@ -11,7 +11,7 @@
 
 > **Maintenance fork**: This repository is maintained from
 > [snailyp/gemini-balance](https://github.com/snailyp/gemini-balance). It is not
-> the original upstream. Version `3.0.3` adds optional PostgreSQL deployment,
+> the original upstream. Version `3.0.6` adds optional PostgreSQL deployment,
 > model visibility controls, Gemini compatibility, administrator
 > authentication, and retry behavior.
 >
@@ -30,7 +30,7 @@ OpenAI-compatible endpoints, and includes an authenticated administration UI.
 
 The maintained fork focuses on forward-compatible request handling, native
 Gemini response passthrough, safe key rotation, and a deployment path that works
-without an external database. See [CHANGELOG.md](CHANGELOG.md) for the `3.0.3`
+without an external database. See [CHANGELOG.md](CHANGELOG.md) for the `3.0.6`
 changes and [SECURITY.md](SECURITY.md) before exposing the service publicly.
 
 <details>
@@ -174,21 +174,28 @@ This endpoint is directly forwarded to official Gemini API format endpoint, with
 
 ### OpenAI API Format
 
-#### Hugging Face (HF) Compatible
+#### Advanced OpenAI Compatibility (HF Style)
 
-If you want to use advanced features, like fake streaming, please use this endpoint.
+Use these routes for the full compatibility adapter, including tool calls,
+streaming adaptation, model visibility, and fake streaming.
 
 *   `GET /hf/v1/models`: List models.
 *   `POST /hf/v1/chat/completions`: Chat completion.
 *   `POST /hf/v1/embeddings`: Create text embeddings.
 *   `POST /hf/v1/images/generations`: Generate images.
 
-#### Standard OpenAI
+#### Standard OpenAI Compatibility
 
-This endpoint is directly forwarded to official OpenAI Compatible API format endpoint, without advanced features.
+The `/v1/chat/completions` route uses the full OpenAI Chat adapter, including
+tools, streaming, model aliases, and model visibility filtering.
+
+*   `POST /v1/chat/completions`: OpenAI Chat completion adapter.
+
+The `/openai` routes are direct compatibility forwarding and do not add the
+advanced Chat adaptation layer.
 
 *   `GET /openai/v1/models`: List models.
-*   `POST /openai/v1/chat/completions`: Chat completion (Recommended).
+*   `POST /openai/v1/chat/completions`: Direct OpenAI-compatible forwarding.
 *   `POST /openai/v1/embeddings`: Create text embeddings.
 *   `POST /openai/v1/images/generations`: Generate images.
 *   `POST /responses`: Responses API shorthand used by some Codex-compatible clients.
@@ -262,6 +269,10 @@ HTTP 400; send the complete conversation in `input` instead.
 | `AUTO_DELETE_REQUEST_LOGS_ENABLED`| Auto-delete request logs | `false` |
 | `AUTO_DELETE_REQUEST_LOGS_DAYS` | Request log retention period (days) | `30` |
 | `SAFETY_SETTINGS` | Content safety thresholds (JSON string) | `[{"category": "HARM_CATEGORY_HARASSMENT", "threshold": "OFF"}, ...]` |
+| **Files API** | | |
+| `FILES_CLEANUP_ENABLED` | Enable automatic cleanup of expired files | `true` |
+| `FILES_CLEANUP_INTERVAL_HOURS` | File cleanup interval in hours, from `1` to `168` | `1` |
+| `FILES_USER_ISOLATION_ENABLED` | Isolate files by the caller token | `true` |
 | **TTS** | | |
 | `TTS_MODEL` | TTS model name | `gemini-2.5-flash-preview-tts` |
 | `TTS_VOICE_NAME` | TTS voice name | `Zephyr` |
@@ -271,7 +282,6 @@ HTTP 400; send the complete conversation in `input` instead.
 | `CREATE_IMAGE_MODEL` | Image generation model | `imagen-3.0-generate-002` |
 | `UPLOAD_PROVIDER` | Image upload provider: `smms`, `picgo`, `cloudflare_imgbed`, `aliyun_oss` | `smms` |
 | `OSS_ENDPOINT` | Aliyun OSS public endpoint | `oss-cn-shanghai.aliyuncs.com` |
-| `OSS_ENDPOINT_INNER` | Aliyun OSS internal endpoint (intra-VPC) | `oss-cn-shanghai-internal.aliyuncs.com` |
 | `OSS_ACCESS_KEY` | Aliyun AccessKey ID | `LTAI5txxxxxxxxxxxxxxxx` |
 | `OSS_ACCESS_KEY_SECRET` | Aliyun AccessKey Secret | `yXxxxxxxxxxxxxxxxxxxxxx` |
 | `OSS_BUCKET_NAME` | Aliyun OSS bucket name | `your-bucket-name` |

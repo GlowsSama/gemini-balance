@@ -6,7 +6,6 @@ import datetime
 import json
 from typing import Any, Dict, List
 
-from dotenv import find_dotenv, load_dotenv
 from fastapi import HTTPException
 from sqlalchemy import insert, update
 
@@ -29,6 +28,48 @@ from app.service.model.model_service import ModelService
 
 logger = get_config_routes_logger()
 
+KEY_MANAGER_SETTINGS = {
+    "API_KEYS",
+    "VERTEX_API_KEYS",
+    "KEY_ROUTING_STRATEGY",
+    "API_KEY_WEIGHTS",
+    "MAX_FAILURES",
+    "PAID_KEY",
+}
+
+DATABASE_SETTINGS = {
+    "DATABASE_TYPE",
+    "SQLITE_DATABASE",
+    "MYSQL_HOST",
+    "MYSQL_PORT",
+    "MYSQL_USER",
+    "MYSQL_PASSWORD",
+    "MYSQL_DATABASE",
+    "MYSQL_SOCKET",
+    "PGSQL_HOST",
+    "PGSQL_PORT",
+    "PGSQL_USER",
+    "PGSQL_PASSWORD",
+    "PGSQL_DATABASE",
+    "PGSQL_SSL_MODE",
+}
+
+SCHEDULER_SETTINGS = {
+    "CHECK_INTERVAL_HOURS",
+    "FILES_CLEANUP_ENABLED",
+    "FILES_CLEANUP_INTERVAL_HOURS",
+}
+
+
+def _serialize_setting_value(value: Any) -> str:
+    if isinstance(value, (list, dict)):
+        return json.dumps(value, ensure_ascii=False)
+    if isinstance(value, bool):
+        return str(value).lower()
+    if value is None:
+        return ""
+    return str(value)
+
 
 class ConfigService:
     """配置服务类，用于管理应用程序配置"""
@@ -39,6 +80,16 @@ class ConfigService:
 
     @staticmethod
     async def update_config(config_data: Dict[str, Any]) -> Dict[str, Any]:
+        if not isinstance(config_data, dict):
+            raise ValueError("Configuration payload must be a JSON object")
+
+        known_fields = set(ConfigSettings.model_fields)
+        unknown_fields = sorted(set(config_data) - known_fields)
+        if unknown_fields:
+            raise ValueError(
+                "Unknown configuration fields: " + ", ".join(unknown_fields)
+            )
+
         normalized_config = dict(config_data)
         if "HIDDEN_MODELS" in normalized_config:
             normalized_config["HIDDEN_MODELS"] = normalize_hidden_models(
@@ -55,10 +106,13 @@ class ConfigService:
                 normalized_config["API_KEY_WEIGHTS"]
             )
 
-        for key, value in normalized_config.items():
-            if hasattr(settings, key):
-                setattr(settings, key, value)
-                logger.debug(f"Updated setting in memory: {key}")
+        candidate_settings = ConfigSettings(
+            _env_file=None,
+            **{
+                **settings.model_dump(),
+                **normalized_config,
+            },
+        )
 
         # 获取现有设置
         existing_settings_raw: List[Dict[str, Any]] = await get_all_settings()
@@ -72,19 +126,15 @@ class ConfigService:
         now = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8)))
 
         # 准备要更新或插入的数据
-        for key, value in normalized_config.items():
-            # 处理不同类型的值
-            if isinstance(value, list):
-                db_value = json.dumps(value)
-            elif isinstance(value, dict):
-                db_value = json.dumps(value)
-            elif isinstance(value, bool):
-                db_value = str(value).lower()
-            else:
-                db_value = str(value)
+        for key in normalized_config:
+            value = getattr(candidate_settings, key)
+            db_value = _serialize_setting_value(value)
 
             # 仅当值发生变化时才更新
-            if key in existing_keys and existing_settings_map[key]["value"] == db_value:
+            if (
+                key in existing_keys
+                and str(existing_settings_map[key]["value"]) == db_value
+            ):
                 continue
 
             description = f"{key}配置项"
@@ -133,13 +183,21 @@ class ConfigService:
                 logger.error(f"Failed to bulk update/insert settings: {str(e)}")
                 raise
 
-        # 重置并重新初始化 KeyManager
-        try:
+        for key in normalized_config:
+            setattr(settings, key, getattr(candidate_settings, key))
+            logger.debug(f"Updated setting in memory: {key}")
+
+        # 仅 KeyManager 依赖的配置变化时才重建实例，避免无关配置改动打乱轮询状态。
+        if KEY_MANAGER_SETTINGS.intersection(normalized_config):
             await reset_key_manager_instance()
             await get_key_manager_instance(settings.API_KEYS, settings.VERTEX_API_KEYS)
             logger.info("KeyManager instance re-initialized with updated settings.")
-        except Exception as e:
-            logger.error(f"Failed to re-initialize KeyManager: {str(e)}")
+
+        if SCHEDULER_SETTINGS.intersection(normalized_config):
+            # Delayed import avoids coupling configuration persistence to app startup.
+            from app.scheduler.scheduled_tasks import reload_scheduler_settings
+
+            reload_scheduler_settings()
 
         return await ConfigService.get_config()
 
@@ -155,10 +213,7 @@ class ConfigService:
         updated_api_keys = [k for k in settings.API_KEYS if k != key_to_delete]
 
         if len(updated_api_keys) < original_keys_count:
-            # 密钥已找到并从列表中移除
-            settings.API_KEYS = updated_api_keys  # 首先更新内存中的 settings
-            # 使用 update_config 持久化更改，它同时处理数据库和 KeyManager
-            await ConfigService.update_config({"API_KEYS": settings.API_KEYS})
+            await ConfigService.update_config({"API_KEYS": updated_api_keys})
             logger.info(f"密钥 '{key_to_delete}' 已成功删除。")
             return {"success": True, "message": f"密钥 '{key_to_delete}' 已成功删除。"}
         else:
@@ -187,8 +242,7 @@ class ConfigService:
                 not_found_keys.append(key_to_del)
 
         if deleted_count > 0:
-            settings.API_KEYS = current_api_keys
-            await ConfigService.update_config({"API_KEYS": settings.API_KEYS})
+            await ConfigService.update_config({"API_KEYS": current_api_keys})
             logger.info(
                 f"成功删除 {deleted_count} 个密钥。密钥: {keys_actually_removed}"
             )
@@ -218,33 +272,25 @@ class ConfigService:
     @staticmethod
     async def reset_config() -> Dict[str, Any]:
         """
-        重置配置：优先从系统环境变量加载，然后从 .env 文件加载，
-        更新内存中的 settings 对象，并刷新 KeyManager。
+        将配置恢复为环境变量和 .env 提供的初始值，并持久化到数据库。
+
+        数据库连接参数保持不变，避免当前进程写入错误数据库；这些参数
+        即使修改，也需要重启后才会真正生效。
 
         Returns:
             Dict[str, Any]: 重置后的配置字典
         """
-        # 1. 重新加载配置对象，它应该处理环境变量和 .env 的优先级
-        _reload_settings()
+        environment_settings = _load_environment_settings()
+        for key in DATABASE_SETTINGS:
+            setattr(environment_settings, key, getattr(settings, key))
+
         logger.info(
-            "Settings object reloaded, prioritizing system environment variables then .env file."
+            "Resetting configuration to environment/.env values while preserving "
+            "database connection settings."
         )
-
-        # 2. 重置并重新初始化 KeyManager
-        try:
-            await reset_key_manager_instance()
-            # 确保使用更新后的 settings 中的 API_KEYS
-            await get_key_manager_instance(
-                settings.API_KEYS, settings.VERTEX_API_KEYS
-            )
-            logger.info("KeyManager instance re-initialized with reloaded settings.")
-        except Exception as e:
-            logger.error(f"Failed to re-initialize KeyManager during reset: {str(e)}")
-            # 根据需要决定是否抛出异常或继续
-            # 这里选择记录错误并继续
-
-        # 3. 返回更新后的配置
-        return await ConfigService.get_config()
+        return await ConfigService.update_config(
+            environment_settings.model_dump()
+        )
 
     @staticmethod
     async def fetch_ui_models() -> List[Dict[str, Any]]:
@@ -253,7 +299,7 @@ class ConfigService:
             key_manager = await get_key_manager_instance()
             model_service = ModelService()
 
-            api_key = await key_manager.get_random_valid_key()
+            api_key = await key_manager.get_next_working_key()
             if not api_key:
                 logger.error("No valid API keys available to fetch model list for UI.")
                 raise HTTPException(
@@ -265,6 +311,7 @@ class ConfigService:
                 api_key,
                 apply_free_tier_filter=False,
                 apply_hidden_filter=False,
+                apply_filtered_filter=False,
                 include_visibility_metadata=True,
             )
             return models
@@ -279,11 +326,6 @@ class ConfigService:
             )
 
 
-# 重新加载配置的函数
-def _reload_settings():
-    """重新加载环境变量并更新配置"""
-    # 显式加载 .env 文件，覆盖现有环境变量
-    load_dotenv(find_dotenv(), override=True)
-    # 更新现有 settings 对象的属性，而不是新建实例
-    for key, value in ConfigSettings().model_dump().items():
-        setattr(settings, key, value)
+def _load_environment_settings() -> ConfigSettings:
+    """Load defaults from system environment and .env with env precedence."""
+    return ConfigSettings(_env_file=".env")

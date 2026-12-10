@@ -3,7 +3,7 @@ Files API 相关的领域模型
 """
 from typing import Optional, Dict, Any, List
 from datetime import datetime
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class FileUploadConfig(BaseModel):
@@ -19,6 +19,10 @@ class CreateFileRequest(BaseModel):
 
 class FileMetadata(BaseModel):
     """文件元数据响应"""
+    model_config = ConfigDict(
+        json_encoders={datetime: lambda value: value.isoformat() + "Z"}
+    )
+
     name: str = Field(..., description="文件名称，格式: files/{file_id}")
     displayName: Optional[str] = Field(None, description="显示名称")
     mimeType: str = Field(..., description="MIME 类型")
@@ -29,13 +33,6 @@ class FileMetadata(BaseModel):
     sha256Hash: Optional[str] = Field(None, description="SHA256 哈希值")
     uri: str = Field(..., description="文件访问 URI")
     state: str = Field(..., description="文件状态")
-    
-    class Config:
-        json_encoders = {
-            datetime: lambda v: v.isoformat() + "Z"
-        }
-
-
 class ListFilesRequest(BaseModel):
     """列出文件请求参数"""
     pageSize: Optional[int] = Field(10, ge=1, le=100, description="每页大小")

@@ -119,22 +119,50 @@ class ModelService:
         return resolved_model in hidden_models
 
     @staticmethod
+    def is_model_filtered(model_id: str) -> bool:
+        """Return whether a legacy FILTERED_MODELS entry blocks the model."""
+        if not isinstance(model_id, str):
+            return False
+
+        candidate = model_id.strip().split("/")[-1]
+        if not candidate:
+            return False
+
+        filtered_models = {
+            model.strip().split("/")[-1]
+            for model in settings.FILTERED_MODELS
+            if isinstance(model, str) and model.strip()
+        }
+        resolved_model, _ = split_model_name(candidate)
+        return (
+            candidate in filtered_models
+            or resolved_model.split("/")[-1] in filtered_models
+        )
+
+    @staticmethod
+    def _set_visibility_metadata(
+        model_data: Dict[str, Any], model_id: str
+    ) -> None:
+        filtered_by_legacy_rule = ModelService.is_model_filtered(model_id)
+        model_data["filtered_by_legacy_rule"] = filtered_by_legacy_rule
+        model_data["enabled"] = not (
+            ModelService.is_model_hidden(model_id)
+            or filtered_by_legacy_rule
+        )
+
+    @staticmethod
     def _is_model_allowed(
         model_id: str,
         apply_free_tier_filter: bool = True,
         apply_hidden_filter: bool = True,
+        apply_filtered_filter: bool = True,
     ) -> bool:
         if not model_id:
             return False
         candidate = model_id.strip().split("/")[-1]
         resolved_model, _ = split_model_name(candidate)
         resolved_model = resolved_model.split("/")[-1]
-        filtered_models = {
-            model.strip().split("/")[-1]
-            for model in settings.FILTERED_MODELS
-            if isinstance(model, str) and model.strip()
-        }
-        if candidate in filtered_models or resolved_model in filtered_models:
+        if apply_filtered_filter and ModelService.is_model_filtered(model_id):
             return False
         if apply_hidden_filter and ModelService.is_model_hidden(model_id):
             return False
@@ -153,11 +181,12 @@ class ModelService:
     async def get_gemini_models(
         self,
         api_key: str,
-        base_url: str = settings.BASE_URL,
+        base_url: Optional[str] = None,
         apply_free_tier_filter: bool = True,
         apply_hidden_filter: bool = True,
+        apply_filtered_filter: bool = True,
     ) -> Optional[Dict[str, Any]]:
-        api_client = GeminiApiClient(base_url=base_url)
+        api_client = GeminiApiClient(base_url=base_url or settings.BASE_URL)
         gemini_models = await api_client.get_models(api_key)
 
         if gemini_models is None:
@@ -169,7 +198,10 @@ class ModelService:
             for model in gemini_models.get("models", []):
                 model_id = self._model_id(model)
                 if self._is_model_allowed(
-                    model_id, apply_free_tier_filter, apply_hidden_filter
+                    model_id,
+                    apply_free_tier_filter,
+                    apply_hidden_filter,
+                    apply_filtered_filter,
                 ):
                     filtered_models_list.append(model)
                 else:
@@ -184,15 +216,19 @@ class ModelService:
     async def get_gemini_openai_models(
         self,
         api_key: str,
+        base_url: Optional[str] = None,
         apply_free_tier_filter: bool = True,
         apply_hidden_filter: bool = True,
+        apply_filtered_filter: bool = True,
         include_visibility_metadata: bool = False,
     ) -> Optional[Dict[str, Any]]:
         """获取 Gemini 模型并转换为 OpenAI 格式"""
         gemini_models = await self.get_gemini_models(
             api_key,
+            base_url=base_url,
             apply_free_tier_filter=apply_free_tier_filter,
             apply_hidden_filter=apply_hidden_filter,
+            apply_filtered_filter=apply_filtered_filter,
         )
         if gemini_models is None:
             return None
@@ -201,6 +237,7 @@ class ModelService:
             gemini_models,
             apply_free_tier_filter=apply_free_tier_filter,
             apply_hidden_filter=apply_hidden_filter,
+            apply_filtered_filter=apply_filtered_filter,
             include_visibility_metadata=include_visibility_metadata,
         )
 
@@ -209,6 +246,7 @@ class ModelService:
         gemini_models: Dict[str, Any],
         apply_free_tier_filter: bool = True,
         apply_hidden_filter: bool = True,
+        apply_filtered_filter: bool = True,
         include_visibility_metadata: bool = False,
     ) -> Dict[str, Any]:
         openai_format = {"object": "list", "data": [], "success": True}
@@ -217,7 +255,10 @@ class ModelService:
         for model in gemini_models.get("models", []):
             model_id = self._model_id(model)
             if not self._is_model_allowed(
-                model_id, apply_free_tier_filter, apply_hidden_filter
+                model_id,
+                apply_free_tier_filter,
+                apply_hidden_filter,
+                apply_filtered_filter,
             ):
                 continue
             openai_model = {
@@ -230,7 +271,7 @@ class ModelService:
                 "parent": None,
             }
             if include_visibility_metadata:
-                openai_model["enabled"] = not self.is_model_hidden(model_id)
+                self._set_visibility_metadata(openai_model, model_id)
                 openai_model["is_derived"] = False
                 self._add_category(openai_model, model)
             openai_format["data"].append(openai_model)
@@ -239,8 +280,8 @@ class ModelService:
                 search_model = openai_model.copy()
                 search_model["id"] = f"{model_id}-search"
                 if include_visibility_metadata:
-                    search_model["enabled"] = not self.is_model_hidden(
-                        search_model["id"]
+                    self._set_visibility_metadata(
+                        search_model, search_model["id"]
                     )
                     search_model["is_derived"] = True
                     self._add_category(
@@ -255,8 +296,8 @@ class ModelService:
                 image_model = openai_model.copy()
                 image_model["id"] = f"{model_id}-image"
                 if include_visibility_metadata:
-                    image_model["enabled"] = not self.is_model_hidden(
-                        image_model["id"]
+                    self._set_visibility_metadata(
+                        image_model, image_model["id"]
                     )
                     image_model["is_derived"] = True
                     self._add_category(
@@ -271,8 +312,8 @@ class ModelService:
                 non_thinking_model = openai_model.copy()
                 non_thinking_model["id"] = f"{model_id}-non-thinking"
                 if include_visibility_metadata:
-                    non_thinking_model["enabled"] = not self.is_model_hidden(
-                        non_thinking_model["id"]
+                    self._set_visibility_metadata(
+                        non_thinking_model, non_thinking_model["id"]
                     )
                     non_thinking_model["is_derived"] = True
                     self._add_category(
@@ -291,6 +332,7 @@ class ModelService:
             settings.CREATE_IMAGE_MODEL,
             apply_free_tier_filter,
             apply_hidden_filter,
+            apply_filtered_filter,
         ):
             image_chat_model = {
                 "id": f"{settings.CREATE_IMAGE_MODEL}-chat",
@@ -302,8 +344,8 @@ class ModelService:
                 "parent": None,
             }
             if include_visibility_metadata:
-                image_chat_model["enabled"] = not self.is_model_hidden(
-                    image_chat_model["id"]
+                self._set_visibility_metadata(
+                    image_chat_model, image_chat_model["id"]
                 )
                 image_chat_model["is_derived"] = True
                 self._add_category(

@@ -32,9 +32,9 @@ async def get_config(request: Request):
 async def update_config(config_data: Dict[str, Any], request: Request):
     try:
         result = await ConfigService.update_config(config_data)
-        # 配置更新成功后，立即更新所有 logger 的级别
-        Logger.update_log_levels(config_data["LOG_LEVEL"])
-        logger.info("Log levels updated after configuration change.")
+        if "LOG_LEVEL" in config_data:
+            Logger.update_log_levels(result["LOG_LEVEL"])
+            logger.info("Log levels updated after configuration change.")
         return result
     except Exception as e:
         logger.error(f"Error updating config or log levels: {e}", exc_info=True)
@@ -44,7 +44,10 @@ async def update_config(config_data: Dict[str, Any], request: Request):
 @router.post("/reset", response_model=Dict[str, Any])
 async def reset_config(request: Request):
     try:
-        return await ConfigService.reset_config()
+        result = await ConfigService.reset_config()
+        Logger.update_log_levels(result["LOG_LEVEL"])
+        logger.info("Log levels updated after configuration reset.")
+        return result
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
