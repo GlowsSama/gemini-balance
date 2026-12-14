@@ -2,6 +2,13 @@
 
 All notable changes to this maintained fork are documented in this file.
 
+## [3.0.12] - 2026-12-15
+
+### Changed
+
+- Version bump for release pipeline connectivity verification. No functional
+  code changes.
+
 ## [3.0.11] - 2026-12-10
 
 ### Fixed
